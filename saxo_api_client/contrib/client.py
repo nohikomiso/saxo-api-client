@@ -1053,7 +1053,11 @@ class SaxoClient:
         uic: Optional[int] = None,
         external_reference: Optional[str] = None,
     ) -> dict[str, Any]:
-        """Flatten net exposure for a UIC with ClearForceOpen market. Not for options."""
+        """Flatten net exposure for a UIC with ClearForceOpen market. Not for options.
+
+        This closes the **entire UIC net**, including non-ForceOpen FIFO legs.
+        One-shot probes must close only the PositionId they opened.
+        """
         self._reject_option_asset_type(asset_type)
         uic_resolved = self._resolve_uic(uic, symbol, asset_type)
         net = 0.0

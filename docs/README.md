@@ -12,6 +12,7 @@ Saxo Bank OpenAPI の Python クライアントライブラリ
 - **8つのカテゴリ**: Portfolio, Trading, ReferenceData, AccountHistory, RootServices, Chart, EventNotificationServices, ValueAdd
 - **Contrib モジュール**: 意図別の注文ビルダー（`PositionOpen` / `PositionClose`）と `SaxoClient` / `OptionTrader`。低レベルに `MarketOrder` / `LimitOrder` など
 - **WebSocket Streaming**: リアルタイム価格配信とポジション更新
+- **Rate limiting**: 429 リトライと事前スロットル — [rate-limiting.md](rate-limiting.md)
 - **包括的なドキュメント**: 全エンドポイントの日本語ドキュメント、JSON Schema、実行可能なコード例
 - **AI ナビゲーション**: `.ai/index.json` による構造化メタデータで効率的なエンドポイント検索
 

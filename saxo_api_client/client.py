@@ -5,13 +5,13 @@ import logging
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from threading import Lock
 from typing import Any
 
 import requests  # type: ignore
 
-from .exceptions import OpenAPIError
 from .environment import TRADING_ENVIRONMENTS, resolve_api_environment
+from .exceptions import OpenAPIError
+from .rate_limit import RateLimiter, rate_limit_headers_for_log, sleep_for_rate_limit
 from .trace import ApiTraceWriter, resolve_trace_writer
 
 ITER_LINES_CHUNKSIZE = 60
@@ -44,60 +44,6 @@ def mk_endpoint(endpoint: Any, env: str, ep_type: str) -> str:
         return f"{base}/sim/{path.lstrip('/')}"
     else:
         return f"{base}/{path.lstrip('/')}"
-
-
-class RateLimiter:
-    def __init__(self) -> None:
-        # Track all rate limit dimensions
-        self.limits = {
-            "AppDay": {"remaining": 10000000, "reset": 0},  # 1日1000万リクエスト
-            "Session": {"remaining": 120, "reset": 0},  # 1分120リクエスト
-            "SessionOrders": {"remaining": 1, "reset": 0},  # 注文系1秒1リクエスト
-        }
-        self.lock = Lock()
-        self.LOW_REQUESTS_THRESHOLD = 10  # Threshold for adding extra delay
-
-    def update_limits(self, headers: dict[str, str]) -> None:
-        """Update rate limits based on response headers for all dimensions"""
-        with self.lock:
-            # Update all supported dimensions
-            for dimension in self.limits.keys():
-                remaining_header = f"X-RateLimit-{dimension}-Remaining"
-                reset_header = f"X-RateLimit-{dimension}-Reset"
-
-                if remaining_header in headers:
-                    self.limits[dimension]["remaining"] = int(headers[remaining_header])
-
-                if reset_header in headers:
-                    self.limits[dimension]["reset"] = int(headers[reset_header])
-
-    def wait_if_needed(self) -> None:
-        """Wait if we're close to hitting rate limits for any dimension"""
-        with self.lock:
-            # Check all dimensions and find the most restrictive one
-            # Define threshold ratios for each dimension
-            thresholds = {
-                "AppDay": 1000,  # Wait if less than 1000 requests remaining for the day
-                "Session": 1,  # Wait if less than 1 request remaining for the minute
-                "SessionOrders": 1,  # Wait if less than 1 order remaining for the second
-            }
-
-            for dimension, limit_info in self.limits.items():
-                remaining = limit_info["remaining"]
-                threshold = thresholds.get(dimension, 1)
-
-                if remaining <= threshold:
-                    # This dimension is at or below threshold
-                    reset_time = limit_info["reset"]
-                    if reset_time > 0:
-                        logger.info(f"Rate limit threshold reached for {dimension}. Remaining: {remaining}, Reset in: {reset_time} seconds")
-                        time.sleep(reset_time)
-                        return
-                elif remaining <= self.LOW_REQUESTS_THRESHOLD and dimension == "Session":
-                    # Special handling for Session dimension - add small delay when getting low
-                    logger.info(f"Session rate limit getting low ({remaining} remaining). Adding 1 second delay")
-                    time.sleep(1)
-                    return
 
 
 class API:
@@ -208,102 +154,6 @@ class API:
         """request_params property."""
         return self._request_params
 
-    def _detect_limiting_dimension(self, headers: dict[str, str], url: str) -> str:
-        """Detect which rate limit dimension actually caused the 429 error.
-
-        Args:
-            headers: Response headers containing rate limit information
-            url: The URL that was rate limited
-
-        Returns:
-            str: The dimension that likely caused the rate limit ('AppDay', 'Session', 'SessionOrders')
-        """
-        # Dynamically discover all rate limit dimensions from headers
-        remaining_counts = {}
-        for header_name, header_value in headers.items():
-            if header_name.startswith("X-RateLimit-") and header_name.endswith("-Remaining"):
-                # Extract dimension name: X-RateLimit-{dimension}-Remaining
-                dimension = header_name[12:-10]  # Remove 'X-RateLimit-' and '-Remaining'
-                remaining_counts[dimension] = int(header_value)
-
-        # Identify which dimension(s) are at 0 or very low
-        exhausted_dimensions = []
-        for dimension, remaining in remaining_counts.items():
-            if remaining == 0:
-                exhausted_dimensions.append(dimension)
-
-        # If exactly one dimension is exhausted, that's our answer
-        if len(exhausted_dimensions) == 1:
-            return exhausted_dimensions[0]
-
-        # If multiple dimensions are exhausted, use endpoint-based heuristics
-        if len(exhausted_dimensions) > 1:
-            # For order/trade endpoints, prioritize trade/order related dimensions
-            if "/orders" in url or "/trade/" in url:
-                # Look for dimensions with trade/order keywords
-                for dim in exhausted_dimensions:
-                    if any(keyword in dim.lower() for keyword in ["trade", "order", "post"]):
-                        return dim
-
-                # Fallback to Session-like dimensions
-                for dim in exhausted_dimensions:
-                    if "session" in dim.lower():
-                        return dim
-
-            # For other endpoints, prefer Session-like dimensions
-            else:
-                for dim in exhausted_dimensions:
-                    if "session" in dim.lower():
-                        return dim
-
-            # Return the first non-AppDay dimension if possible
-            for dim in exhausted_dimensions:
-                if dim != "AppDay":
-                    return dim
-
-            # Fall back to the first exhausted dimension
-            return exhausted_dimensions[0]
-
-        # If no dimensions show as exhausted, use endpoint-based prediction
-        # This can happen if the headers aren't perfectly synchronized with the limit
-        # or if Remaining headers are missing entirely
-
-        # Dynamically discover all available dimensions from reset headers
-        available_dimensions = []
-        for header_name in headers:
-            if header_name.startswith("X-RateLimit-") and header_name.endswith("-Reset"):
-                # Extract dimension name: X-RateLimit-{dimension}-Reset
-                dimension = header_name[12:-6]  # Remove 'X-RateLimit-' and '-Reset'
-                available_dimensions.append(dimension)
-
-        # For orders/trading endpoints, prioritize trade-related dimensions
-        if "/orders" in url or "/trade/" in url:
-            # Look for trade/order specific dimensions first
-            for dim in available_dimensions:
-                if any(keyword in dim.lower() for keyword in ["trade", "order", "post"]):
-                    return dim
-
-            # Fallback to Session if available
-            if "Session" in available_dimensions:
-                return "Session"
-
-        # For other endpoints, prefer Session if available
-        elif any(high_freq_endpoint in url for high_freq_endpoint in ["/positions", "/balances", "/portfolio"]):
-            if "Session" in available_dimensions:
-                return "Session"
-
-        # Return the first non-AppDay dimension if available
-        for dim in available_dimensions:
-            if dim != "AppDay":
-                return dim
-
-        # Last resort: if only AppDay is available, we'll handle this in the fallback logic
-        if "AppDay" in available_dimensions:
-            return "AppDay"
-
-        # If no headers are available at all, default to Session
-        return "Session"
-
     def __request(
         self,
         method: str,
@@ -311,6 +161,7 @@ class API:
         request_args: dict[str, Any],
         headers: dict[str, str] | None = None,
         stream: bool = False,
+        retry_on_rate_limit: bool = True,
     ) -> requests.Response:
         """__request.
 
@@ -320,113 +171,43 @@ class API:
         """
         func = getattr(self.client, method)
         headers = headers if headers else {}
-        response = None
+        response: requests.Response
 
-        # Dynamically inject the latest access token from auth_client if available
         if getattr(self, "auth_client", None) and getattr(self.auth_client, "logged_in", False):
             self.client.headers["Authorization"] = "Bearer " + self.auth_client.access_token
 
-        # Check rate limits before making the request
-        self.rate_limiter.wait_if_needed()
+        max_429_retries = self.rate_limiter.policy.max_429_retries
+        attempt = 0
+        while True:
+            self.rate_limiter.wait_if_needed()
+            logger.info("performing (%s) request %s", method, url)
+            try:
+                response = func(url, stream=stream, headers=headers, **request_args)
+                self.rate_limiter.update_limits(response.headers)
+            except requests.RequestException as err:
+                logger.error("request %s failed [%s]", url, err)
+                raise err
 
-        logger.info("performing (%s) request %s", method, url)
-        try:
-            response = func(url, stream=stream, headers=headers, **request_args)
-            # Update rate limits from response headers
-            self.rate_limiter.update_limits(response.headers)
-        except requests.RequestException as err:
-            logger.error("request %s failed [%s]", url, err)
-            raise err
+            if response.status_code != 429:
+                break
+            if not retry_on_rate_limit:
+                break
 
-        # Handle rate limit errors specifically
-        if response.status_code == 429:
-            # First, log ALL rate limit related headers for debugging
-            all_rate_limit_headers = {}
-            for header_name, header_value in response.headers.items():
-                if "rate" in header_name.lower() or "limit" in header_name.lower():
-                    all_rate_limit_headers[header_name] = header_value
+            if attempt >= max_429_retries:
+                logger.error(
+                    "Rate limit (429) persists after %d retries for %s",
+                    max_429_retries,
+                    url,
+                )
+                break
 
-            logger.warning(f"Rate limit exceeded (429). All rate limit headers: {all_rate_limit_headers}")
-
-            # Detect which dimension actually caused the rate limit
-            limiting_dimension = self._detect_limiting_dimension(response.headers, url)
-
-            # Get the reset time for the limiting dimension
-            wait_time = 0
-            reset_info = []
-
-            # Dynamically process all available reset headers
-            for header_name, header_value in response.headers.items():
-                if header_name.startswith("X-RateLimit-") and header_name.endswith("-Reset"):
-                    # Extract dimension name: X-RateLimit-{dimension}-Reset
-                    dimension = header_name[12:-6]  # Remove 'X-RateLimit-' and '-Reset'
-                    reset_time = int(header_value)
-                    reset_info.append(f"{dimension}:{reset_time}s")
-
-                    # Use the reset time of the limiting dimension
-                    if dimension == limiting_dimension:
-                        # Special handling for Reset=0 or very small values
-                        if reset_time == 0:
-                            wait_time = 2  # 2 second wait for immediate reset
-                            limiting_dimension = f"{dimension} (immediate reset, 2s wait)"
-                            logger.info(f"{dimension} limit with immediate reset (0s), using short wait of {wait_time}s")
-                        elif reset_time <= 10:
-                            wait_time = reset_time + 1  # Add 1 second margin for short resets
-                            limiting_dimension = f"{dimension} (short reset + 1s margin)"
-                            logger.info(f"{dimension} limit with short reset time ({reset_time}s), using {wait_time}s with safety margin")
-                        elif dimension == "AppDay" and reset_time > 300:  # More than 5 minutes
-                            wait_time = 60  # Use 1 minute default for long AppDay resets
-                            limiting_dimension = "AppDay (using default 60s)"
-                            logger.info(f"AppDay limit detected with long reset time ({reset_time}s), using reasonable default of {wait_time}s instead")
-                        else:
-                            wait_time = reset_time
-
-            # Fallback strategy if limiting dimension couldn't be determined
-            if wait_time == 0:
-                if reset_info:
-                    # Smart fallback: don't wait for AppDay unless it's the only reasonable option
-                    all_reset_times = []
-                    non_appday_times = []
-
-                    for info in reset_info:
-                        dimension_name = info.split(":")[0]
-                        time_str = info.split(":")[1].rstrip("s")
-                        reset_time = int(time_str)
-                        all_reset_times.append(reset_time)
-
-                        # Collect non-AppDay reset times
-                        if dimension_name != "AppDay":
-                            non_appday_times.append(reset_time)
-
-                    # If we only have AppDay reset time, use a reasonable default instead
-                    if len(reset_info) == 1 and reset_info[0].startswith("AppDay:"):
-                        wait_time = 60  # Default 1-minute wait instead of hours
-                        limiting_dimension = "AppDay (using default 60s)"
-                        logger.info(f"Only AppDay limit available ({all_reset_times[0]}s), using reasonable default of {wait_time}s instead")
-
-                    # If we have non-AppDay times, use the minimum of those
-                    elif non_appday_times:
-                        wait_time = min(non_appday_times)
-                        limiting_dimension = "Unknown (using minimum non-AppDay)"
-
-                    # Otherwise use minimum of all (but this should rarely happen)
-                    else:
-                        wait_time = min(all_reset_times)
-                        limiting_dimension = "Unknown (using minimum)"
-                else:
-                    # No reset headers found, use default
-                    wait_time = 60
-                    reset_info = ["Default:60s"]
-                    limiting_dimension = "Default"
-
-            logger.warning(f"Rate limit exceeded (429) for dimension: {limiting_dimension}. Reset times: {', '.join(reset_info)}. Waiting {wait_time} seconds")
-            time.sleep(wait_time)
-
-            # Update rate limits from response headers before retry
-            self.rate_limiter.update_limits(response.headers)
-
-            # Retry the request once after waiting
-            response = func(url, stream=stream, headers=headers, **request_args)
+            logger.warning(
+                "Rate limit exceeded (429). Headers: %s",
+                rate_limit_headers_for_log(response.headers),
+            )
+            decision = self.rate_limiter.plan_429_retry(response.headers, url)
+            sleep_for_rate_limit(decision)
+            attempt += 1
 
         # Handle other error responses
         if response.status_code >= 400:
@@ -468,7 +249,7 @@ class API:
                 data = json.loads(line.decode("utf-8"))
                 yield data
 
-    def request(self, endpoint: Any) -> Any:
+    def request(self, endpoint: Any, *, retry_on_rate_limit: bool = True) -> Any:
         """Perform a request for the APIRequest instance 'endpoint'.
 
         Parameters
@@ -477,6 +258,9 @@ class API:
             The endpoint parameter contains an instance of an APIRequest
             containing the endpoint, method and optionally other parameters
             or body data.
+        retry_on_rate_limit : bool
+            When False, HTTP 429 raises immediately (no sleep/retry). ENS fill
+            lookup uses this so OMS slices are not blocked for tens of seconds.
 
         Raises
         ------
@@ -520,7 +304,9 @@ class API:
 
             started = time.perf_counter()
             try:
-                response = self.__request(method, url, request_args, headers=headers)
+                response = self.__request(
+                    method, url, request_args, headers=headers, retry_on_rate_limit=retry_on_rate_limit
+                )
                 if hasattr(endpoint, "RESPONSE_DATA") and endpoint.RESPONSE_DATA is None:
                     content = None
 

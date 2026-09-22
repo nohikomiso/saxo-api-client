@@ -56,4 +56,4 @@ Share one `RateLimiter` across multiple `API` instances if you run parallel work
 
 - Watch logs: `Rate limit proactive wait`, `Rate limit exceeded (429)`.
 - Persistent 429 after max retries → reduce call frequency, widen proactive thresholds, or split read vs write lanes.
-- **L1 ownership** (FX RTP / platform-runtime): see repo `.kiro/specs/fx-rtp-execution/failure-domains-and-ownership.md` — strategy code does not interpret 429; the client and engine pacing do.
+- **Application integrators** (e.g. saxso_option_trader): pair this L1 policy with your own hot-path rules — see the consumer runbook `docs/runbooks/saxo_http_rate_limit.md` in that application repo (`retry_on_rate_limit=False` + L2 cooldown).

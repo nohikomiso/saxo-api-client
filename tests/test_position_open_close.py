@@ -305,6 +305,65 @@ class TestSaxoClientFacade:
         assert target is not None
         assert target["position_id"] == "REM-9"
 
+    def test_resolve_force_open_close_target_prefers_related_when_partially_closed(self) -> None:
+        client = self._client()
+        rows = [
+            {
+                "position_id": "ORIG-1",
+                "uic": 42,
+                "asset_type": "FxSpot",
+                "amount": 1000.0,
+                "buy_sell": "Buy",
+                "is_force_open": True,
+                "related_position_id": "REM-2",
+                "status": "PartiallyClosed",
+                "can_be_closed": False,
+            },
+            {
+                "position_id": "REM-2",
+                "uic": 42,
+                "asset_type": "FxSpot",
+                "amount": 1000.0,
+                "buy_sell": "Buy",
+                "is_force_open": True,
+                "status": "Open",
+                "can_be_closed": True,
+            },
+        ]
+        with patch.object(client, "iter_open_positions", return_value=rows):
+            target = client.resolve_force_open_close_target(
+                previous_position_id="ORIG-1",
+                uic=42,
+                asset_type="FxSpot",
+            )
+        assert target is not None
+        assert target["position_id"] == "REM-2"
+
+    def test_resolve_force_open_close_target_marks_clear_force_open_when_related_missing(self) -> None:
+        client = self._client()
+        rows = [
+            {
+                "position_id": "ORIG-1",
+                "uic": 42,
+                "asset_type": "FxSpot",
+                "amount": 1000.0,
+                "buy_sell": "Buy",
+                "is_force_open": True,
+                "related_position_id": "REM-2",
+                "status": "PartiallyClosed",
+                "can_be_closed": False,
+            },
+        ]
+        with patch.object(client, "iter_open_positions", return_value=rows):
+            target = client.resolve_force_open_close_target(
+                previous_position_id="ORIG-1",
+                uic=42,
+                asset_type="FxSpot",
+            )
+        assert target is not None
+        assert target["position_id"] == "ORIG-1"
+        assert target.get("clear_force_open_remainder") is True
+
     def test_resolve_force_open_close_target_none_when_flat(self) -> None:
         client = self._client()
         with patch.object(client, "iter_open_positions", return_value=[]):

@@ -697,9 +697,21 @@ class SaxoClient:
         def _open_amount(row: dict[str, Any]) -> float:
             return abs(float(row.get("amount") or 0))
 
-        # 1) Same id still has residual size
+        # 1) Same id still has residual size — unless Saxo marked it PartiallyClosed / not closable
         if prev in by_id and _open_amount(by_id[prev]) > 1e-9:
-            return by_id[prev]
+            row = by_id[prev]
+            status = str(row.get("status") or "")
+            related = str(row.get("related_position_id") or "").strip()
+            can_close = row.get("can_be_closed")
+            if related and (status == "PartiallyClosed" or can_close is False):
+                if related in by_id and _open_amount(by_id[related]) > 1e-9:
+                    return by_id[related]
+                # SIM/Japan demo: RelatedPositionId may 404 while residual Amount stays on parent.
+                # Use ClearForceOpen market (see close_clear_force_open_market) instead of stale id.
+                marked = dict(row)
+                marked["clear_force_open_remainder"] = True
+                return marked
+            return row
 
         # 2) Follow RelatedPositionId from the previous row (if still listed)
         if prev in by_id:
@@ -773,15 +785,46 @@ class SaxoClient:
             return out
         rem_amt = abs(float(target["amount"]))
         rem_side = "Sell" if float(target.get("amount") or 0) > 0 else "Buy"
-        out["remainder"] = self.close_force_open_market(
-            position_id=str(target["position_id"]),
+        if target.get("clear_force_open_remainder"):
+            out["remainder"] = self.close_clear_force_open_market(
+                asset_type=asset_type,
+                uic=uic,
+                amount=rem_amt,
+                buy_sell=rem_side,
+                **kwargs,
+            )
+        else:
+            out["remainder"] = self.close_force_open_market(
+                position_id=str(target["position_id"]),
+                asset_type=asset_type,
+                uic=uic,
+                amount=rem_amt,
+                buy_sell=rem_side,
+                **kwargs,
+            )
+        return out
+
+    def close_clear_force_open_market(
+        self,
+        *,
+        asset_type: str,
+        amount: int | float,
+        buy_sell: str,
+        symbol: Optional[str] = None,
+        uic: Optional[int] = None,
+        **kwargs: Any,
+    ) -> dict:
+        """ClearForceOpen market close for FO remainder after partial (no PositionId)."""
+        self._reject_option_asset_type(asset_type)
+        uic_resolved = self._resolve_uic(uic, symbol, asset_type)
+        order = PositionClose.clear_force_open_market(
+            uic=uic_resolved,
+            amount=amount,
             asset_type=asset_type,
-            uic=uic,
-            amount=rem_amt,
-            buy_sell=rem_side,
+            buy_sell=buy_sell,
             **kwargs,
         )
-        return out
+        return self._execute_order(order)
 
     def open_market(
         self,

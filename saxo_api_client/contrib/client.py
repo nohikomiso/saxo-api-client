@@ -1,5 +1,5 @@
-from typing import Any, Optional
 from pathlib import Path
+from typing import Any
 
 import saxo_api_client.definitions.orders as OD
 import saxo_api_client.endpoints.portfolio as pf
@@ -8,7 +8,6 @@ import saxo_api_client.endpoints.referencedata as rd
 import saxo_api_client.endpoints.trading as tr
 from saxo_api_client import API
 from saxo_api_client.auth.client import SaxoAuthClient
-from saxo_api_client.environment import load_token_json, resolve_api_environment
 from saxo_api_client.contrib.orders import (
     LimitOrder,
     MarketOrder,
@@ -21,8 +20,8 @@ from saxo_api_client.contrib.orders import (
 from saxo_api_client.contrib.orders.helper import tie_account_to_order
 from saxo_api_client.contrib.session import account_info
 from saxo_api_client.contrib.util.instrument_to_uic import InstrumentToUic
+from saxo_api_client.environment import load_token_json, resolve_api_environment
 from saxo_api_client.exceptions import OpenAPIError
-
 
 _OPTION_ASSET_TYPES: frozenset[str] = frozenset(
     {
@@ -33,11 +32,7 @@ _OPTION_ASSET_TYPES: frozenset[str] = frozenset(
     }
 )
 
-_OPTION_ROUTE_MSG = (
-    "AssetType={asset_type!r} requires OptionTrader with to_open_close="
-    "'ToOpen'|'ToClose'. SaxoClient open_*/close_* paths do not support options "
-    "(IsForceOpen / PositionOpen-Close are for FX/Stock/CFD)."
-)
+_OPTION_ROUTE_MSG = "AssetType={asset_type!r} requires OptionTrader with to_open_close='ToOpen'|'ToClose'. SaxoClient open_*/close_* paths do not support options (IsForceOpen / PositionOpen-Close are for FX/Stock/CFD)."
 
 
 class SaxoClient:
@@ -51,11 +46,11 @@ class SaxoClient:
 
     def __init__(
         self,
-        auth_client: Optional[SaxoAuthClient] = None,
-        access_token: Optional[str] = None,
-        request_params: Optional[dict] = None,
-        environment: Optional[str] = None,
-        base_uri: Optional[str] = None,
+        auth_client: SaxoAuthClient | None = None,
+        access_token: str | None = None,
+        request_params: dict | None = None,
+        environment: str | None = None,
+        base_uri: str | None = None,
     ):
         """Initialize with auth_client, access_token, or :meth:`from_token_file`.
 
@@ -80,9 +75,9 @@ class SaxoClient:
         cls,
         token_file: str | Path,
         *,
-        request_params: Optional[dict] = None,
-        environment: Optional[str] = None,
-    ) -> "SaxoClient":
+        request_params: dict | None = None,
+        environment: str | None = None,
+    ) -> SaxoClient:
         """Load client from OAuth token JSON (infers live/sim from filename or base_uri)."""
         path = Path(token_file)
         data = load_token_json(path)
@@ -124,8 +119,8 @@ class SaxoClient:
 
     def _resolve_portfolio_keys(
         self,
-        client_key: Optional[str] = None,
-        account_key: Optional[str] = None,
+        client_key: str | None = None,
+        account_key: str | None = None,
         *,
         include_account_key: bool = False,
     ) -> dict[str, str]:
@@ -137,7 +132,7 @@ class SaxoClient:
             resolved["AccountKey"] = account_key
         return resolved
 
-    def _resolve_uic(self, Uic: Optional[int], Symbol: Optional[str], AssetType: str) -> int:
+    def _resolve_uic(self, Uic: int | None, Symbol: str | None, AssetType: str) -> int:
         """Resolve Uic from either explicit Uic or by querying the Symbol."""
         if Uic is not None:
             return Uic
@@ -161,21 +156,14 @@ class SaxoClient:
         if asset_type in [OD.AssetType.Stock, OD.AssetType.StockOption]:
             order_spec_with_account.pop("IsForceOpen", None)
 
-        if validate_only:
-            r = tr.orders.PrecheckOrder(data=order_spec_with_account)
-        else:
-            r = tr.orders.Order(data=order_spec_with_account)
+        r = tr.orders.PrecheckOrder(data=order_spec_with_account) if validate_only else tr.orders.Order(data=order_spec_with_account)
 
         try:
             return self._api.request(r)
         except OpenAPIError as err:
             content = err.content or ""
             if "OrderRelatedPositionIsClosed" in content:
-                hint = (
-                    " Hint: PositionId is stale after a ForceOpen partial close; "
-                    "re-query with resolve_force_open_close_target (or iter_open_positions) "
-                    "and close the remaining RelatedPositionId / FO leg."
-                )
+                hint = " Hint: PositionId is stale after a ForceOpen partial close; re-query with resolve_force_open_close_target (or iter_open_positions) and close the remaining RelatedPositionId / FO leg."
                 raise OpenAPIError(err.code, err.reason, content + hint) from err
             raise
 
@@ -206,23 +194,12 @@ class SaxoClient:
         force_default = data.get("ForceOpenDefaultValue")
         allowed = data.get("AllowedNettingProfiles")
 
-        notes: list[str] = [
-            "Order routes are chosen by position IsForceOpen / AssetType / intent — "
-            "not by account netting settings alone. Do not auto-pick close_fifo vs "
-            "close_force_open from this summary."
-        ]
+        notes: list[str] = ["Order routes are chosen by position IsForceOpen / AssetType / intent — not by account netting settings alone. Do not auto-pick close_fifo vs close_force_open from this summary."]
         mode_str = str(mode) if mode is not None else ""
         if mode_str == "EndOfDay" or "EndOfDay" in mode_str:
-            notes.append(
-                "PositionNettingMode is EndOfDay: closed legs may remain visible "
-                "until EOD batch — do not treat residual visibility as open exposure "
-                "or close again (zombie positions)."
-            )
+            notes.append("PositionNettingMode is EndOfDay: closed legs may remain visible until EOD batch — do not treat residual visibility as open exposure or close again (zombie positions).")
         if force_default is True:
-            notes.append(
-                "ForceOpenDefaultValue is True (GUI/omit defaults lean hedge). "
-                "Always pass explicit is_force_open= on SaxoClient.open_* / builders."
-            )
+            notes.append("ForceOpenDefaultValue is True (GUI/omit defaults lean hedge). Always pass explicit is_force_open= on SaxoClient.open_* / builders.")
 
         return {
             "position_netting_mode": mode,
@@ -239,7 +216,7 @@ class SaxoClient:
         r = pf.accounts.AccountsMe()
         return self._api.request(r)
 
-    def get_account_balance(self, client_key: Optional[str] = None) -> dict:
+    def get_account_balance(self, client_key: str | None = None) -> dict:
         """Get the current balance and margin details for the account."""
         kwargs = {"ClientKey": client_key} if client_key else {}
         r = pf.balances.AccountBalancesMe()
@@ -249,7 +226,7 @@ class SaxoClient:
 
     def get_positions(
         self,
-        client_key: Optional[str] = None,
+        client_key: str | None = None,
         field_groups: str = "PositionBase,PositionView,DisplayAndFormat,Greeks,UnderlyingDisplayAndFormat",
     ) -> dict:
         """Get all open net positions with rich default fields for options trading."""
@@ -266,7 +243,7 @@ class SaxoClient:
 
     def get_active_orders(
         self,
-        client_key: Optional[str] = None,
+        client_key: str | None = None,
         status: str = "Working",
         field_groups: str = "DisplayAndFormat,ExchangeInfo",
     ) -> dict:
@@ -279,8 +256,8 @@ class SaxoClient:
 
     def get_positions_query(
         self,
-        client_key: Optional[str] = None,
-        account_key: Optional[str] = None,
+        client_key: str | None = None,
+        account_key: str | None = None,
         field_groups: str = "PositionBase,PositionView,DisplayAndFormat,Greeks,UnderlyingDisplayAndFormat",
     ) -> dict:
         """Query individual positions (not net positions) with rich fields.
@@ -298,8 +275,8 @@ class SaxoClient:
 
     def get_all_open_orders(
         self,
-        client_key: Optional[str] = None,
-        account_key: Optional[str] = None,
+        client_key: str | None = None,
+        account_key: str | None = None,
         field_groups: str = "DisplayAndFormat,ExchangeInfo",
     ) -> dict:
         """Query all open orders across the account.
@@ -321,8 +298,8 @@ class SaxoClient:
     def get_instrument_details(
         self,
         asset_type: str,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
     ) -> dict:
         """Fetch detailed specifications (lot size, tick size, etc) for an instrument."""
         uic_resolved = self._resolve_uic(uic, symbol, asset_type)
@@ -340,8 +317,8 @@ class SaxoClient:
     def get_market_schedule(
         self,
         asset_type: str,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
     ) -> dict:
         """Fetch trading sessions/schedule for the instrument."""
         uic_resolved = self._resolve_uic(uic, symbol, asset_type)
@@ -351,8 +328,8 @@ class SaxoClient:
     def get_trading_availability(
         self,
         asset_type: str,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
     ) -> dict[str, Any]:
         """Gate-friendly tradability snapshot for scripts and research tools.
 
@@ -439,9 +416,9 @@ class SaxoClient:
     def get_current_session_state(
         self,
         asset_type: str,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
-    ) -> Optional[str]:
+        symbol: str | None = None,
+        uic: int | None = None,
+    ) -> str | None:
         """Return current session state (e.g. AutomatedTrading, Closed)."""
         avail = self.get_trading_availability(asset_type=asset_type, symbol=symbol, uic=uic)
         current = avail.get("schedule_current")
@@ -457,8 +434,8 @@ class SaxoClient:
         self,
         asset_type: str,
         order_type: str,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
     ) -> bool:
         """True when the instrument session is AutomatedTrading."""
         uic_resolved = self._resolve_uic(uic, symbol, asset_type)
@@ -468,8 +445,8 @@ class SaxoClient:
     def get_prices(
         self,
         asset_type: str,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
     ) -> dict:
         """Get current Ask/Bid prices for the instrument."""
         uic_resolved = self._resolve_uic(uic, symbol, asset_type)
@@ -491,8 +468,8 @@ class SaxoClient:
         self,
         asset_type: str,
         amount: int | float,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
         **kwargs: Any,
     ) -> dict:
         """Place a Market Order."""
@@ -505,8 +482,8 @@ class SaxoClient:
         asset_type: str,
         amount: int | float,
         order_price: float,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
         **kwargs: Any,
     ) -> dict:
         """Place a Limit Order."""
@@ -525,8 +502,8 @@ class SaxoClient:
         asset_type: str,
         amount: int | float,
         order_price: float,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
         **kwargs: Any,
     ) -> dict:
         """Place a Stop Order with smart routing (Stop vs StopIfTraded)."""
@@ -555,8 +532,8 @@ class SaxoClient:
         amount: int | float,
         order_price: float,
         stop_limit_price: float,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
         **kwargs: Any,
     ) -> dict:
         """Place a Stop Limit Order."""
@@ -576,8 +553,8 @@ class SaxoClient:
         asset_type: str,
         amount: int | float,
         order_price: float,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
         **kwargs: Any,
     ) -> dict:
         """Place an explicit StopIfTraded Order."""
@@ -607,10 +584,10 @@ class SaxoClient:
     def iter_open_positions(
         self,
         *,
-        uic: Optional[int] = None,
-        asset_type: Optional[str] = None,
-        client_key: Optional[str] = None,
-        account_key: Optional[str] = None,
+        uic: int | None = None,
+        asset_type: str | None = None,
+        client_key: str | None = None,
+        account_key: str | None = None,
         field_groups: str = "PositionBase,PositionView,DisplayAndFormat",
     ) -> list[dict[str, Any]]:
         """Return normalized open legs from PositionsQuery.
@@ -645,9 +622,7 @@ class SaxoClient:
                     "is_force_open": bool(base.get("IsForceOpen")),
                     "open_price": base.get("OpenPrice"),
                     "status": base.get("Status"),
-                    "related_position_id": (
-                        str(base["RelatedPositionId"]) if base.get("RelatedPositionId") is not None else None
-                    ),
+                    "related_position_id": (str(base["RelatedPositionId"]) if base.get("RelatedPositionId") is not None else None),
                     "can_be_closed": base.get("CanBeClosed"),
                     "external_reference": base.get("ExternalReference"),
                     "profit_loss": view.get("ProfitLossOnTrade"),
@@ -661,10 +636,7 @@ class SaxoClient:
         for row in self.iter_open_positions():
             if row.get("position_id") == str(position_id):
                 if not row.get("is_force_open"):
-                    raise ValueError(
-                        f"position_id={position_id} is not ForceOpen; "
-                        "use close_fifo_* for FIFO/netting closes"
-                    )
+                    raise ValueError(f"position_id={position_id} is not ForceOpen; use close_fifo_* for FIFO/netting closes")
                 return row
         raise ValueError(f"position_id={position_id} not found among open positions")
 
@@ -673,17 +645,21 @@ class SaxoClient:
         *,
         previous_position_id: str,
         uic: int,
-        asset_type: Optional[str] = None,
-        preferred_buy_sell: Optional[str] = None,
-        client_key: Optional[str] = None,
-        account_key: Optional[str] = None,
-    ) -> Optional[dict[str, Any]]:
+        asset_type: str | None = None,
+        preferred_buy_sell: str | None = None,
+        strict_lineage: bool = False,
+        client_key: str | None = None,
+        account_key: str | None = None,
+    ) -> dict[str, Any] | None:
         """Re-resolve the remaining ForceOpen leg after a partial close.
 
         Saxo may retire the original ``PositionId`` (PartiallyClosed) and expose
         the remainder via ``RelatedPositionId`` or a new FO row for the same UIC.
         Returns a normalized ``iter_open_positions`` row, or ``None`` if nothing
         remains to close (skip remainder close).
+        When ``strict_lineage=True``, only direct lineage matches (same id or
+        ``RelatedPositionId``) are returned; unrelated ForceOpen legs on the same
+        UIC are never selected.
         """
         prev = str(previous_position_id)
         rows = self.iter_open_positions(
@@ -700,6 +676,8 @@ class SaxoClient:
         # 1) Same id still has residual size — unless Saxo marked it PartiallyClosed / not closable
         if prev in by_id and _open_amount(by_id[prev]) > 1e-9:
             row = by_id[prev]
+            if preferred_buy_sell and row.get("buy_sell") and row.get("buy_sell") != preferred_buy_sell:
+                return None
             status = str(row.get("status") or "")
             related = str(row.get("related_position_id") or "").strip()
             can_close = row.get("can_be_closed")
@@ -717,17 +695,18 @@ class SaxoClient:
         if prev in by_id:
             related = by_id[prev].get("related_position_id")
             if related and str(related) in by_id and _open_amount(by_id[str(related)]) > 1e-9:
-                return by_id[str(related)]
+                rel_row = by_id[str(related)]
+                if not preferred_buy_sell or not rel_row.get("buy_sell") or rel_row.get("buy_sell") == preferred_buy_sell:
+                    return rel_row
 
         # 3) Rows that list prev as RelatedPositionId (remainder child)
-        related_children = [
-            r
-            for r in rows
-            if r.get("related_position_id") == prev and _open_amount(r) > 1e-9 and r.get("is_force_open")
-        ]
+        related_children = [r for r in rows if r.get("related_position_id") == prev and _open_amount(r) > 1e-9 and r.get("is_force_open") and (not preferred_buy_sell or not r.get("buy_sell") or r.get("buy_sell") == preferred_buy_sell)]
         if related_children:
             related_children.sort(key=_open_amount, reverse=True)
             return related_children[0]
+
+        if strict_lineage:
+            return None
 
         # 4) Fallback: remaining FO legs on UIC (optionally same side)
         candidates: list[dict[str, Any]] = []
@@ -810,8 +789,8 @@ class SaxoClient:
         asset_type: str,
         amount: int | float,
         buy_sell: str,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
         **kwargs: Any,
     ) -> dict:
         """ClearForceOpen market close for FO remainder after partial (no PositionId)."""
@@ -833,8 +812,8 @@ class SaxoClient:
         amount: int | float,
         buy_sell: str,
         is_force_open: bool,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
         **kwargs: Any,
     ) -> dict:
         """Open a new position (market). ``is_force_open`` is required.
@@ -861,8 +840,8 @@ class SaxoClient:
         buy_sell: str,
         order_price: float,
         is_force_open: bool,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
         **kwargs: Any,
     ) -> dict:
         """Open a new position (limit). Not for options — use OptionTrader."""
@@ -887,8 +866,8 @@ class SaxoClient:
         buy_sell: str,
         order_price: float,
         is_force_open: bool,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
         **kwargs: Any,
     ) -> dict:
         """Open a new position (stop). Not a close. Not for options — use OptionTrader."""
@@ -914,8 +893,8 @@ class SaxoClient:
         order_price: float,
         stop_limit_price: float,
         is_force_open: bool,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
         **kwargs: Any,
     ) -> dict:
         """Open a new position (stop-limit). Not for options — use OptionTrader."""
@@ -939,8 +918,8 @@ class SaxoClient:
         asset_type: str,
         amount: int | float,
         buy_sell: str,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
         **kwargs: Any,
     ) -> dict:
         """FIFO/netting close via opposite market (no PositionId). Not for options."""
@@ -962,8 +941,8 @@ class SaxoClient:
         amount: int | float,
         buy_sell: str,
         order_price: float,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
         **kwargs: Any,
     ) -> dict:
         """FIFO/netting close via opposite limit. Not for options."""
@@ -986,8 +965,8 @@ class SaxoClient:
         amount: int | float,
         buy_sell: str,
         order_price: float,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
         **kwargs: Any,
     ) -> dict:
         """FIFO/netting close via opposite stop. Not for options."""
@@ -1010,8 +989,8 @@ class SaxoClient:
         asset_type: str,
         amount: int | float,
         buy_sell: str,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
         verify_position: bool = True,
         **kwargs: Any,
     ) -> dict:
@@ -1038,8 +1017,8 @@ class SaxoClient:
         amount: int | float,
         buy_sell: str,
         order_price: float,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
         verify_position: bool = True,
         **kwargs: Any,
     ) -> dict:
@@ -1067,8 +1046,8 @@ class SaxoClient:
         amount: int | float,
         buy_sell: str,
         order_price: float,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
         verify_position: bool = True,
         **kwargs: Any,
     ) -> dict:
@@ -1092,9 +1071,9 @@ class SaxoClient:
         self,
         *,
         asset_type: str,
-        symbol: Optional[str] = None,
-        uic: Optional[int] = None,
-        external_reference: Optional[str] = None,
+        symbol: str | None = None,
+        uic: int | None = None,
+        external_reference: str | None = None,
     ) -> dict[str, Any]:
         """Flatten net exposure for a UIC with ClearForceOpen market. Not for options.
 
@@ -1137,7 +1116,7 @@ class SaxoClient:
         reference_id: str,
         uic: int,
         asset_type: str,
-        arguments: Optional[dict] = None,
+        arguments: dict | None = None,
     ) -> dict:
         """Create a new price subscription."""
         if arguments is None:

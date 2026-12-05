@@ -571,3 +571,62 @@ class TestSaxoClientFacade:
             summary = client.summarize_client_netting()
         assert len(summary["notes"]) == 1
         assert "not by account netting" in summary["notes"][0]
+
+    def test_resolve_force_open_close_target_strict_lineage_skips_unrelated(self) -> None:
+        client = self._client()
+        rows = [
+            {
+                "position_id": "OTHER-FO",
+                "uic": 42,
+                "asset_type": "FxSpot",
+                "amount": 10000.0,
+                "buy_sell": "Buy",
+                "is_force_open": True,
+                "status": "Open",
+            }
+        ]
+        with patch.object(client, "iter_open_positions", return_value=rows):
+            assert (
+                client.resolve_force_open_close_target(
+                    previous_position_id="ORIG-1",
+                    uic=42,
+                    asset_type="FxSpot",
+                    preferred_buy_sell="Buy",
+                    strict_lineage=True,
+                )
+                is None
+            )
+            fallback = client.resolve_force_open_close_target(
+                previous_position_id="ORIG-1",
+                uic=42,
+                asset_type="FxSpot",
+                preferred_buy_sell="Buy",
+                strict_lineage=False,
+            )
+        assert fallback is not None
+        assert fallback["position_id"] == "OTHER-FO"
+
+    def test_resolve_force_open_close_target_preferred_buy_sell_mismatch_returns_none(self) -> None:
+        client = self._client()
+        rows = [
+            {
+                "position_id": "ORIG-1",
+                "uic": 42,
+                "asset_type": "FxSpot",
+                "amount": -10000.0,
+                "buy_sell": "Sell",
+                "is_force_open": True,
+                "status": "Open",
+            }
+        ]
+        with patch.object(client, "iter_open_positions", return_value=rows):
+            assert (
+                client.resolve_force_open_close_target(
+                    previous_position_id="ORIG-1",
+                    uic=42,
+                    asset_type="FxSpot",
+                    preferred_buy_sell="Buy",
+                    strict_lineage=True,
+                )
+                is None
+            )

@@ -1,10 +1,13 @@
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import saxo_api_client.definitions.orders as OD
+import saxo_api_client.endpoints.eventnotificationservices as ens
 import saxo_api_client.endpoints.portfolio as pf
 import saxo_api_client.endpoints.portfolio.clients as pfc
 import saxo_api_client.endpoints.referencedata as rd
+import saxo_api_client.endpoints.rootservices as rs
 import saxo_api_client.endpoints.trading as tr
 from saxo_api_client import API
 from saxo_api_client.auth.client import SaxoAuthClient
@@ -21,7 +24,11 @@ from saxo_api_client.contrib.orders.helper import tie_account_to_order
 from saxo_api_client.contrib.session import account_info
 from saxo_api_client.contrib.util.instrument_to_uic import InstrumentToUic
 from saxo_api_client.environment import load_token_json, resolve_api_environment
-from saxo_api_client.exceptions import OpenAPIError
+from saxo_api_client.exceptions import (
+    OpenAPIError,
+    extract_order_id_from_response,
+    is_position_already_closed_error,
+)
 
 _OPTION_ASSET_TYPES: frozenset[str] = frozenset(
     {
@@ -33,6 +40,20 @@ _OPTION_ASSET_TYPES: frozenset[str] = frozenset(
 )
 
 _OPTION_ROUTE_MSG = "AssetType={asset_type!r} requires OptionTrader with to_open_close='ToOpen'|'ToClose'. SaxoClient open_*/close_* paths do not support options (IsForceOpen / PositionOpen-Close are for FX/Stock/CFD)."
+
+
+def normalize_infoprice_rows(body: Any) -> list[dict[str, Any]]:
+    """Normalize InfoPrice/InfoPrices responses (list vs Data[] vs single Quote object on Live)."""
+    if isinstance(body, list):
+        return [row for row in body if isinstance(row, dict)]
+    if not isinstance(body, dict):
+        return []
+    data = body.get("Data")
+    if isinstance(data, list) and data:
+        return [row for row in data if isinstance(row, dict)]
+    if body.get("Quote") is not None:
+        return [body]
+    return []
 
 
 class SaxoClient:
@@ -96,6 +117,42 @@ class SaxoClient:
             base_uri=str(raw_base) if raw_base else None,
             request_params=request_params,
         )
+
+    @property
+    def api(self) -> API:
+        """Read-only access to the underlying :class:`API` transport (for low-level / streaming callers)."""
+        return self._api
+
+    @property
+    def access_token(self) -> str | None:
+        """Current bearer access token held by the underlying API transport."""
+        return getattr(self._api, "access_token", None)
+
+    @property
+    def environment(self) -> str:
+        """Resolved API environment (``simulation`` or ``live``)."""
+        return str(self._api.environment)
+
+    def update_access_token(self, new_token: str) -> bool:
+        """Update bearer token on the underlying API transport."""
+        return bool(self._api.update_access_token(new_token))
+
+    def get_token_info(self) -> dict[str, Any]:
+        """Decode and summarize current JWT access token expiry/claims."""
+        return dict(self._api.get_token_info())
+
+    def reauthorize_streaming_context(self, context_id: str) -> bool:
+        """Reauthorize an active streaming ContextId without disconnecting."""
+        return bool(self._api.reauthorize_streaming_context(context_id))
+
+    def reauthorize_streaming_context_with_status(self, context_id: str) -> tuple[bool, int | None]:
+        """Reauthorize an active streaming ContextId and return ``(ok, http_status)``."""
+        return self._api.reauthorize_streaming_context_with_status(context_id)
+
+    def _request(self, endpoint: Any, *, retry_on_rate_limit: bool = True) -> Any:
+        if retry_on_rate_limit:
+            return self._api.request(endpoint)
+        return self._api.request(endpoint, retry_on_rate_limit=False)
 
     @property
     def account_key(self) -> str:
@@ -216,13 +273,58 @@ class SaxoClient:
         r = pf.accounts.AccountsMe()
         return self._api.request(r)
 
-    def get_account_balance(self, client_key: str | None = None) -> dict:
-        """Get the current balance and margin details for the account."""
+    def get_account_balance(
+        self,
+        client_key: str | None = None,
+        account_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Get current balance and margin details (account-scoped when ``account_key`` is set)."""
+        if account_key is not None:
+            params: dict[str, Any] = {
+                "ClientKey": client_key or self.client_key,
+                "AccountKey": account_key,
+            }
+            r_scoped = pf.balances.AccountBalances(params=params)
+            body = self._api.request(r_scoped)
+            return body if isinstance(body, dict) else {}
         kwargs = {"ClientKey": client_key} if client_key else {}
         r = pf.balances.AccountBalancesMe()
         if kwargs:
             r.params = kwargs
         return self._api.request(r)
+
+    def get_session_capabilities(self) -> dict[str, Any]:
+        """Get current session TradeLevel / DataLevel capabilities."""
+        r = rs.sessions.GetSessionCapabilities()
+        body = self._api.request(r)
+        return body if isinstance(body, dict) else {}
+
+    def change_session_capabilities(self, *, trade_level: str) -> None:
+        """PATCH session capabilities TradeLevel (e.g. ``FullTradingAndChat``)."""
+        r = rs.sessions.ChangeSessionCapabilities(data={"TradeLevel": trade_level})
+        self._api.request(r)
+
+    def upgrade_trade_level(
+        self,
+        target_level: str = "FullTradingAndChat",
+        *,
+        skip_on_simulation: bool = True,
+    ) -> dict[str, Any]:
+        """Check session TradeLevel and upgrade when needed (skips simulation by default)."""
+        if skip_on_simulation and self.environment != "live":
+            return {
+                "success": False,
+                "skipped": True,
+                "reason": "sim_environment",
+                "message": f"TradeLevel upgrade skipped for {self.environment}",
+                "timestamp": datetime.now(UTC).isoformat(),
+            }
+        self.change_session_capabilities(trade_level=target_level)
+        return {
+            "success": True,
+            "target_level": target_level,
+            "timestamp": datetime.now(UTC).isoformat(),
+        }
 
     def get_positions(
         self,
@@ -236,10 +338,162 @@ class SaxoClient:
         r = pf.netpositions.NetPositionsMe(**kwargs)
         return self._api.request(r)
 
-    def get_open_orders(self) -> dict:
+    def get_open_orders(self, *, retry_on_rate_limit: bool = True) -> dict[str, Any]:
         """Get open orders for the logged-in user."""
         r = pf.orders.GetOpenOrdersMe()
-        return self._api.request(r)
+        return self._request(r, retry_on_rate_limit=retry_on_rate_limit)
+
+    def get_order_details(
+        self,
+        order_id: str,
+        *,
+        retry_on_rate_limit: bool = True,
+    ) -> dict[str, Any] | None:
+        """Get order details payload row from ``GET /port/v1/orders/{OrderId}/details``."""
+        r = pf.orders.OrderDetails(OrderId=str(order_id))
+        resp = self._request(r, retry_on_rate_limit=retry_on_rate_limit)
+        if not isinstance(resp, dict):
+            return None
+        data = resp.get("Data")
+        if isinstance(data, dict):
+            return data
+        if isinstance(data, list) and data and isinstance(data[0], dict):
+            return data[0]
+        return resp
+
+    def get_order_activities(
+        self,
+        *,
+        order_id: str,
+        from_datetime: datetime | None = None,
+        top: int = 20,
+        retry_on_rate_limit: bool = True,
+    ) -> list[dict[str, Any]]:
+        """Query ENS order activities for a single broker order ID (``SourceOrderId``)."""
+        if from_datetime is None:
+            from_datetime = datetime.now(UTC) - timedelta(days=7)
+        params: dict[str, Any] = {
+            "Activities": "Orders",
+            "SourceOrderId": str(order_id),
+            "FromDateTime": from_datetime.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "$top": top,
+        }
+        req = ens.clientactivities.GetActivities(params=params)
+        resp = self._request(req, retry_on_rate_limit=retry_on_rate_limit)
+        data = resp.get("Data") or [] if isinstance(resp, dict) else getattr(resp, "Data", None) or []
+        rows: list[dict[str, Any]] = []
+        for row in data:
+            if isinstance(row, dict):
+                rows.append(row)
+            elif hasattr(row, "model_dump"):
+                rows.append(row.model_dump(by_alias=True))
+        return rows
+
+    def _fetch_ens_orders_window(
+        self,
+        *,
+        client_key: str,
+        from_datetime: datetime,
+        to_datetime: datetime,
+        page_size: int,
+        retry_on_rate_limit: bool,
+    ) -> list[dict[str, Any]]:
+        if from_datetime >= to_datetime:
+            return []
+        params: dict[str, Any] = {
+            "ClientKey": client_key,
+            "FromDateTime": from_datetime.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "ToDateTime": to_datetime.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "Activities": "Orders",
+            "$top": page_size,
+        }
+        body = self._request(ens.clientactivities.GetActivities(params=params), retry_on_rate_limit=retry_on_rate_limit)
+        chunk = body.get("Data") if isinstance(body, dict) else getattr(body, "Data", None) or []
+        if not isinstance(chunk, list):
+            return []
+        normalized: list[dict[str, Any]] = []
+        for row in chunk:
+            if isinstance(row, dict):
+                normalized.append(row)
+            elif hasattr(row, "model_dump"):
+                normalized.append(row.model_dump(by_alias=True))
+        if len(chunk) >= page_size:
+            mid = from_datetime + (to_datetime - from_datetime) / 2
+            if mid <= from_datetime:
+                return normalized
+            left = self._fetch_ens_orders_window(
+                client_key=client_key,
+                from_datetime=from_datetime,
+                to_datetime=mid,
+                page_size=page_size,
+                retry_on_rate_limit=retry_on_rate_limit,
+            )
+            right = self._fetch_ens_orders_window(
+                client_key=client_key,
+                from_datetime=mid,
+                to_datetime=to_datetime,
+                page_size=page_size,
+                retry_on_rate_limit=retry_on_rate_limit,
+            )
+            return left + right
+        return normalized
+
+    def get_order_activities_range(
+        self,
+        *,
+        from_datetime: datetime,
+        to_datetime: datetime,
+        client_key: str | None = None,
+        page_size: int = 1000,
+        slice_minutes: int = 45,
+        retry_on_rate_limit: bool = True,
+    ) -> list[dict[str, Any]]:
+        """Fetch ENS Orders over ``[from_datetime, to_datetime]`` via time-slicing + bisection.
+
+        ENS ``GetActivities`` does not support ``$skip`` and caps responses at ``$top``.
+        """
+        resolved_client = client_key or self.client_key
+        rows: list[dict[str, Any]] = []
+        step = timedelta(minutes=slice_minutes)
+        cursor = from_datetime
+        while cursor < to_datetime:
+            window_end = min(cursor + step, to_datetime)
+            rows.extend(
+                self._fetch_ens_orders_window(
+                    client_key=resolved_client,
+                    from_datetime=cursor,
+                    to_datetime=window_end,
+                    page_size=page_size,
+                    retry_on_rate_limit=retry_on_rate_limit,
+                )
+            )
+            cursor = window_end
+        return rows
+
+    def get_closed_positions(
+        self,
+        *,
+        from_datetime: datetime,
+        to_datetime: datetime,
+        client_key: str | None = None,
+        account_key: str | None = None,
+        top: int = 100,
+    ) -> list[dict[str, Any]]:
+        """Query ``/port/v1/closedpositions`` over a time window."""
+        params: dict[str, Any] = {
+            "ClientKey": client_key or self.client_key,
+            "AccountKey": account_key or self.account_key,
+            "FromDate": from_datetime.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "ToDate": to_datetime.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "$top": top,
+        }
+        body = self._api.request(pf.closedpositions.ClosedPositionList(params=params))
+        if isinstance(body, list):
+            return [r for r in body if isinstance(r, dict)]
+        if isinstance(body, dict):
+            data = body.get("Data") or []
+            return [r for r in data if isinstance(r, dict)]
+        return []
 
     def get_active_orders(
         self,
@@ -460,6 +714,27 @@ class SaxoClient:
         r = tr.infoprices.InfoPrices(params=params)
         return self._api.request(r)
 
+    def iter_price_quotes(self, uics: list[int], asset_type: str = "Stock") -> list[dict[str, Any]]:
+        """Get normalized quote rows for ``uics`` (handles list vs Data[] vs single Quote)."""
+        return normalize_infoprice_rows(self.get_price_quotes(uics, asset_type=asset_type))
+
+    def search_instruments(
+        self,
+        keywords: str,
+        *,
+        asset_types: list[str] | str | None = None,
+        include_non_tradable: bool | None = None,
+    ) -> dict[str, Any]:
+        """Search Saxo reference data instruments by keyword."""
+        params: dict[str, Any] = {"Keywords": keywords}
+        if asset_types is not None:
+            params["AssetTypes"] = ",".join(asset_types) if isinstance(asset_types, list) else asset_types
+        if include_non_tradable is not None:
+            params["IncludeNonTradable"] = include_non_tradable
+        r = rd.instruments.Instruments(params=params)
+        body = self._api.request(r)
+        return body if isinstance(body, dict) else {}
+
     # ---------------------------------------------------------
     # Order Execution (Write Operations)
     # ---------------------------------------------------------
@@ -571,6 +846,36 @@ class SaxoClient:
     def validate_order(self, order_spec: dict[str, Any] | Any) -> dict:
         """Precheck an order without placing it (PrecheckOrder endpoint)."""
         return self._execute_order(order_spec, validate_only=True)
+
+    def change_order(
+        self,
+        *,
+        order_id: str,
+        asset_type: str,
+        amount: int | float,
+        order_price: float,
+        order_type: str = OD.OrderType.Stop,
+        order_duration_type: str = OD.OrderDurationType.GoodTillCancel,
+        manual_order: bool = True,
+        account_key: str | None = None,
+        **extra: Any,
+    ) -> dict[str, Any]:
+        """Modify an existing working order via ``PATCH /trade/v2/orders``."""
+        data: dict[str, Any] = {
+            "AccountKey": account_key or self.account_key,
+            "OrderId": str(order_id),
+            "OrderPrice": order_price,
+            "Amount": abs(amount),
+            "AssetType": asset_type,
+            "OrderType": order_type,
+            "OrderDuration": {"DurationType": order_duration_type},
+            "ManualOrder": manual_order,
+        }
+        if extra:
+            data.update(extra)
+        r = tr.orders.ChangeOrder(data=data)
+        resp = self._api.request(r)
+        return resp if isinstance(resp, dict) else {}
 
     def cancel_order(self, order_id: str) -> dict:
         """Cancel an active order by ID."""
@@ -1008,6 +1313,159 @@ class SaxoClient:
             **kwargs,
         )
         return self._execute_order(order)
+
+    def close_force_open_with_recovery(
+        self,
+        *,
+        position_id: str,
+        asset_type: str,
+        uic: int,
+        amount: int | float,
+        buy_sell: str,
+        verify_position: bool = True,
+        manual_order: bool = True,
+        external_reference: str | None = None,
+        strict_lineage: bool = True,
+        allow_clear_force_open: bool = False,
+        allow_fifo_fallback: bool = False,
+    ) -> dict[str, Any]:
+        """Close a ForceOpen leg and recover if Saxo retired ``position_id`` via partial close.
+
+        Does **not** switch to ``ClearForceOpen`` (which flattens the entire UIC net)
+        or ``fifo_market`` unless explicitly opted in via ``allow_clear_force_open`` /
+        ``allow_fifo_fallback``.
+        """
+        self._reject_option_asset_type(asset_type)
+        pos_id = str(position_id)
+        try:
+            resp = self.close_force_open_market(
+                position_id=pos_id,
+                asset_type=asset_type,
+                amount=abs(float(amount)),
+                buy_sell=buy_sell,
+                uic=uic,
+                verify_position=verify_position,
+                manual_order=manual_order,
+                external_reference=external_reference,
+            )
+            return {
+                "status": "placed",
+                "close_mode": "force_open_market",
+                "order_id": extract_order_id_from_response(resp),
+                "position_id": pos_id,
+                "raw": resp,
+            }
+        except (ValueError, OpenAPIError) as exc:
+            is_closed, close_reason = is_position_already_closed_error(exc)
+            if not is_closed:
+                raise
+
+        expected_pos_side = OD.Direction.Buy if buy_sell == OD.Direction.Sell else OD.Direction.Sell
+        target = self.resolve_force_open_close_target(
+            previous_position_id=pos_id,
+            uic=uic,
+            asset_type=asset_type,
+            preferred_buy_sell=expected_pos_side,
+            strict_lineage=strict_lineage,
+        )
+        if not isinstance(target, dict) or abs(float(target.get("amount") or 0)) <= 1e-9:
+            return {
+                "status": "already_closed",
+                "position_id": pos_id,
+                "reason": close_reason,
+            }
+
+        target_side = str(target.get("buy_sell") or "").strip()
+        if not target_side:
+            target_side = OD.Direction.Buy if float(target.get("amount") or 0) > 0 else OD.Direction.Sell
+        if target_side in (OD.Direction.Buy, OD.Direction.Sell) and target_side != expected_pos_side:
+            return {
+                "status": "already_closed",
+                "position_id": pos_id,
+                "reason": "remainder_side_mismatch",
+            }
+
+        rem_id = str(target.get("position_id") or "")
+        rem_avail = abs(float(target.get("amount") or 0))
+        rem_qty = min(abs(float(amount)), rem_avail)
+        if rem_qty <= 1e-9:
+            return {
+                "status": "already_closed",
+                "position_id": pos_id,
+                "reason": "remainder_zero",
+            }
+
+        use_clear = bool(target.get("clear_force_open_remainder"))
+        is_target_fo = bool(target.get("is_force_open", True))
+
+        if use_clear and not allow_clear_force_open:
+            return {
+                "status": "remainder_blocked",
+                "reason": "clear_force_open_disallowed",
+                "position_id": rem_id or pos_id,
+                "original_position_id": pos_id,
+                "target": target,
+            }
+        if not use_clear and not is_target_fo and not allow_fifo_fallback:
+            return {
+                "status": "remainder_blocked",
+                "reason": "fifo_fallback_disallowed",
+                "position_id": rem_id or pos_id,
+                "original_position_id": pos_id,
+                "target": target,
+            }
+
+        try:
+            if use_clear:
+                rem_resp = self.close_clear_force_open_market(
+                    asset_type=asset_type,
+                    uic=uic,
+                    amount=rem_qty,
+                    buy_sell=buy_sell,
+                    manual_order=manual_order,
+                    external_reference=external_reference,
+                )
+                mode = "clear_force_open"
+            elif not is_target_fo:
+                rem_resp = self.close_fifo_market(
+                    asset_type=asset_type,
+                    uic=uic,
+                    amount=rem_qty,
+                    buy_sell=buy_sell,
+                    manual_order=manual_order,
+                    external_reference=external_reference,
+                )
+                mode = "fifo_market"
+            else:
+                rem_resp = self.close_force_open_market(
+                    position_id=rem_id,
+                    asset_type=asset_type,
+                    amount=rem_qty,
+                    buy_sell=buy_sell,
+                    uic=uic,
+                    verify_position=False,
+                    manual_order=manual_order,
+                    external_reference=external_reference,
+                )
+                mode = "force_open_market"
+        except (ValueError, OpenAPIError) as rem_exc:
+            rem_closed, rem_reason = is_position_already_closed_error(rem_exc)
+            if rem_closed:
+                return {
+                    "status": "already_closed",
+                    "position_id": pos_id,
+                    "reason": rem_reason,
+                }
+            raise
+
+        return {
+            "status": "remainder_placed",
+            "close_mode": mode,
+            "order_id": extract_order_id_from_response(rem_resp),
+            "position_id": rem_id or pos_id,
+            "original_position_id": pos_id,
+            "raw": rem_resp,
+        }
 
     def close_force_open_limit(
         self,

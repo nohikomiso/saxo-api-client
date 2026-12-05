@@ -17,6 +17,11 @@ def test_read_guide_contains_saxoclient():
     assert "MarketCloseOrder" in text  # documented as removed
     assert "summarize_client_netting" in text
     assert "ForceOpenDefault" in text
+    assert "close_force_open_with_recovery" in text
+    assert "SaxoWebSocketRunner" in text
+    assert "ProjectedBook" in text
+    assert "client.api" in text
+    assert "retry_on_rate_limit" in text
 
 
 def test_write_guide_to_file(tmp_path: Path):

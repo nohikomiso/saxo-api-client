@@ -14,6 +14,67 @@
       "details": "Full suite Phase 7.5 Executed"
     }
   },
+  "agent_guide": {
+    "canonical_guide": "saxo_api_client/agent/GUIDE.md",
+    "cli": "saxo-api-client agent-guide",
+    "python_api": "from saxo_api_client.agent import read_guide",
+    "rule": "Prefer Layer 3 facades (SaxoClient / OptionTrader / contrib.ws) over raw endpoints.*"
+  },
+  "facades": {
+    "SaxoClient": {
+      "module": "saxo_api_client.contrib.client",
+      "docs": "docs/contrib/client.md",
+      "highlights": [
+        "open_market/limit/stop/stop_limit",
+        "close_fifo_market/limit/stop",
+        "close_force_open_market/limit/stop",
+        "close_force_open_with_recovery",
+        "resolve_force_open_close_target",
+        "flatten_force_open",
+        "change_order",
+        "iter_open_positions",
+        "get_account_balance(account_key=...)",
+        "get_order_details",
+        "get_order_activities",
+        "get_order_activities_range",
+        "get_closed_positions",
+        "get_session_capabilities",
+        "upgrade_trade_level",
+        "search_instruments",
+        "iter_price_quotes",
+        "subscribe_positions/orders/balances"
+      ]
+    },
+    "OptionTrader": {
+      "module": "saxo_api_client.contrib.option_trader",
+      "docs": "docs/contrib/option_trader.md",
+      "note": "Required for StockOption / StockIndexOption / FuturesOption / CfdIndexOption (use client.api)"
+    },
+    "ws": {
+      "module": "saxo_api_client.contrib.ws",
+      "docs": "docs/contrib/websocket.md",
+      "highlights": [
+        "SaxoWebSocketRunner",
+        "ProjectedBook",
+        "ProjectedBalances",
+        "build_ws_connect_url",
+        "decode_ws_msg",
+        "deep_merge_saxo_delta",
+        "apply_stream_payload",
+        "apply_balances_stream_payload"
+      ]
+    },
+    "exceptions": {
+      "module": "saxo_api_client.exceptions",
+      "highlights": [
+        "is_order_not_found_error",
+        "is_position_already_closed_error",
+        "is_illegal_instrument_error",
+        "is_wrong_side_of_market_message",
+        "extract_order_id_from_response"
+      ]
+    }
+  },
   "categories": {
     "portfolio": {
       "description": "Account balances, positions, orders, and other portfolio related information.",

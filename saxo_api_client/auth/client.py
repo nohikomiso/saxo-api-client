@@ -110,7 +110,7 @@ class SaxoAuthClient:
         Parameters
         ----------
         redirect_url:
-            ログイン後のリダイレクト先。省略時は設定の最初の localhost URL。
+            ログイン後のリダイレクト先。省略時は app_config の DefaultRedirectUrl または RedirectUrls 先頭。
         launch_browser:
             True でブラウザを自動で開きます。
         catch_redirect:

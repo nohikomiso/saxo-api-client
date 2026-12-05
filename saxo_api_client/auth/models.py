@@ -109,13 +109,14 @@ class OpenAPIAppConfig(BaseModel):
     api_base_url: HttpsUrl = Field(..., alias="OpenApiBaseUrl")
     streaming_url: HttpsUrl | None = None
     redirect_urls: list[AnyHttpUrl] = Field(..., alias="RedirectUrls")
+    default_redirect_url: AnyHttpUrl | None = Field(None, alias="DefaultRedirectUrl")
     env: APIEnvironment | None = None
 
     @model_validator(mode="after")
-    def validate_redirect_urls_contains_localhost(self):
-        """Redirect URLs must at least have 1 localhost available."""
-        available_hosts = [url.host for url in self.redirect_urls]
-        assert "localhost" in available_hosts, f"at least 1 'localhost' redirect URL required in app config - hosts: {available_hosts}"
+    def validate_redirect_urls_non_empty(self):
+        """At least one redirect URL must be configured."""
+        if not self.redirect_urls:
+            raise ValueError("at least 1 redirect URL required in app config RedirectUrls")
         return self
 
     @model_validator(mode="after")

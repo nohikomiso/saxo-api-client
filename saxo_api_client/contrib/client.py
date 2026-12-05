@@ -41,6 +41,15 @@ _OPTION_ASSET_TYPES: frozenset[str] = frozenset(
 
 _OPTION_ROUTE_MSG = "AssetType={asset_type!r} requires OptionTrader with to_open_close='ToOpen'|'ToClose'. SaxoClient open_*/close_* paths do not support options (IsForceOpen / PositionOpen-Close are for FX/Stock/CFD)."
 
+DEFAULT_POSITION_FIELD_GROUPS: tuple[str, ...] = (
+    "PositionBase",
+    "PositionView",
+    "DisplayAndFormat",
+    "Greeks",
+    "UnderlyingDisplayAndFormat",
+)
+DEFAULT_ORDER_FIELD_GROUPS: tuple[str, ...] = ("DisplayAndFormat", "ExchangeInfo")
+
 
 def normalize_infoprice_rows(body: Any) -> list[dict[str, Any]]:
     """Normalize InfoPrice/InfoPrices responses (list vs Data[] vs single Quote object on Live)."""
@@ -521,7 +530,7 @@ class SaxoClient:
         self,
         client_key: str | None = None,
         account_key: str | None = None,
-        field_groups: str = "PositionBase,PositionView,DisplayAndFormat,Greeks,UnderlyingDisplayAndFormat",
+        field_groups: str | list[str] | None = "PositionBase,PositionView,DisplayAndFormat,Greeks,UnderlyingDisplayAndFormat",
     ) -> dict:
         """Query individual positions (not net positions) with rich fields.
 
@@ -530,9 +539,10 @@ class SaxoClient:
         :attr:`account_key`).
         """
         kwargs: dict[str, Any] = {
-            "FieldGroups": field_groups,
             **self._resolve_portfolio_keys(client_key, account_key),
         }
+        if field_groups is not None:
+            kwargs["FieldGroups"] = field_groups
         r = pf.positions.PositionsQuery(params=kwargs)
         return self._api.request(r)
 
@@ -540,7 +550,7 @@ class SaxoClient:
         self,
         client_key: str | None = None,
         account_key: str | None = None,
-        field_groups: str = "DisplayAndFormat,ExchangeInfo",
+        field_groups: str | list[str] | None = "DisplayAndFormat,ExchangeInfo",
     ) -> dict:
         """Query all open orders across the account.
 
@@ -548,9 +558,10 @@ class SaxoClient:
         :meth:`get_positions_query`).
         """
         kwargs: dict[str, Any] = {
-            "FieldGroups": field_groups,
             **self._resolve_portfolio_keys(client_key, account_key),
         }
+        if field_groups is not None:
+            kwargs["FieldGroups"] = field_groups
         r = pf.orders.GetAllOpenOrders(params=kwargs)
         return self._api.request(r)
 
@@ -1608,3 +1619,105 @@ class SaxoClient:
 
         r = RemoveMultipleActiveSubscriptions(ContextId=context_id, params={})
         return self._api.request(r)
+
+    def subscribe_positions(
+        self,
+        *,
+        context_id: str,
+        reference_id: str = "POS_MAIN",
+        refresh_ms: int = 1000,
+        client_key: str | None = None,
+        account_key: str | None = None,
+        field_groups: list[str] | tuple[str, ...] = DEFAULT_POSITION_FIELD_GROUPS,
+        replace_reference_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Create (or atomically replace) a portfolio positions WS subscription."""
+        args: dict[str, Any] = {
+            **self._resolve_portfolio_keys(client_key, account_key, include_account_key=True),
+            "FieldGroups": list(field_groups),
+        }
+        data: dict[str, Any] = {
+            "ContextId": context_id,
+            "ReferenceId": reference_id,
+            "RefreshRate": refresh_ms,
+            "Format": "application/json",
+            "Arguments": args,
+        }
+        if replace_reference_id:
+            data["ReplaceReferenceId"] = replace_reference_id
+        r = pf.positions.PositionListSubscription(data=data)
+        resp = self._api.request(r)
+        return resp if isinstance(resp, dict) else {}
+
+    def remove_positions_subscription(self, context_id: str, reference_id: str) -> dict[str, Any] | None:
+        """Remove a portfolio positions WS subscription."""
+        r = pf.positions.PositionSubscriptionRemove(ContextId=context_id, ReferenceId=reference_id)
+        return self._api.request(r)
+
+    def subscribe_orders(
+        self,
+        *,
+        context_id: str,
+        reference_id: str = "ORD_MAIN",
+        refresh_ms: int = 1000,
+        client_key: str | None = None,
+        account_key: str | None = None,
+        field_groups: list[str] | tuple[str, ...] = DEFAULT_ORDER_FIELD_GROUPS,
+        replace_reference_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Create (or atomically replace) a portfolio open-orders WS subscription."""
+        args: dict[str, Any] = {
+            **self._resolve_portfolio_keys(client_key, account_key, include_account_key=True),
+            "FieldGroups": list(field_groups),
+        }
+        data: dict[str, Any] = {
+            "ContextId": context_id,
+            "ReferenceId": reference_id,
+            "RefreshRate": refresh_ms,
+            "Format": "application/json",
+            "Arguments": args,
+        }
+        if replace_reference_id:
+            data["ReplaceReferenceId"] = replace_reference_id
+        r = pf.orders.CreateOpenOrdersSubscription(data=data)
+        resp = self._api.request(r)
+        return resp if isinstance(resp, dict) else {}
+
+    def remove_orders_subscription(self, context_id: str, reference_id: str) -> dict[str, Any] | None:
+        """Remove a portfolio open-orders WS subscription."""
+        r = pf.orders.RemoveOpenOrderSubscription(ContextId=context_id, ReferenceId=reference_id)
+        return self._api.request(r)
+
+    def subscribe_balances(
+        self,
+        *,
+        context_id: str,
+        reference_id: str = "BAL_MAIN",
+        refresh_ms: int = 1000,
+        client_key: str | None = None,
+        account_key: str | None = None,
+        replace_reference_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Create (or atomically replace) an account balances WS subscription."""
+        data: dict[str, Any] = {
+            "ContextId": context_id,
+            "ReferenceId": reference_id,
+            "RefreshRate": refresh_ms,
+            "Format": "application/json",
+            "Arguments": self._resolve_portfolio_keys(client_key, account_key, include_account_key=True),
+        }
+        if replace_reference_id:
+            data["ReplaceReferenceId"] = replace_reference_id
+        r = pf.balances.BalanceSubscriptionCreate(data=data)
+        resp = self._api.request(r)
+        return resp if isinstance(resp, dict) else {}
+
+    def remove_balances_subscription(self, context_id: str, reference_id: str) -> dict[str, Any] | None:
+        """Remove a portfolio balances WS subscription (accepts 200/201/202/204 responses)."""
+        r = pf.balances.BalanceSubscriptionRemoveById(ContextId=context_id, ReferenceId=reference_id)
+        try:
+            return self._api.request(r)
+        except OpenAPIError as exc:
+            if exc.code in (200, 201, 202, 204):
+                return None
+            raise

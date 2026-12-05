@@ -1,6 +1,24 @@
 import json
 import struct
 
+RESET_SUBSCRIPTIONS_REF = "_resetsubscriptions"
+HEARTBEAT_REF = "_heartbeat"
+_WS_CONNECT_PATH = "/oapi/streaming/ws/connect"
+
+
+def build_ws_connect_url(
+    ws_base_url: str,
+    context_id: str,
+    *,
+    message_id: int | None = None,
+) -> str:
+    """Build the Saxo WebSocket streaming URL without duplicating the connect path."""
+    base = ws_base_url.rstrip("/")
+    url = f"{base}?contextId={context_id}" if base.endswith(_WS_CONNECT_PATH) else f"{base}{_WS_CONNECT_PATH}?contextId={context_id}"
+    if message_id is not None:
+        url += f"&messageid={message_id}"
+    return url
+
 
 def decode_ws_msg(raw):
     """decode a websocket message and return the decoded message.

@@ -68,7 +68,7 @@ class SaxoAuthClient:
     ) -> None:
         if log_sink:
             configure_logger(log_sink, log_level)
-            
+
         self.on_token_refresh = on_token_refresh
 
         self.client_session_id: str = token_urlsafe(10)

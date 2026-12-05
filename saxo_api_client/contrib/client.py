@@ -72,6 +72,9 @@ class SaxoClient:
         request_params: dict | None = None,
         environment: str | None = None,
         base_uri: str | None = None,
+        *,
+        timeout: float | tuple[float, float] | None = None,
+        idle_reset_seconds: float | None = None,
     ):
         """Initialize with auth_client, access_token, or :meth:`from_token_file`.
 
@@ -86,6 +89,8 @@ class SaxoClient:
             request_params=request_params,
             environment=environment,
             base_uri=base_uri,
+            timeout=timeout,
+            idle_reset_seconds=idle_reset_seconds,
         )
         self._account_key = None
         self._client_key = None
@@ -98,6 +103,8 @@ class SaxoClient:
         *,
         request_params: dict | None = None,
         environment: str | None = None,
+        timeout: float | tuple[float, float] | None = None,
+        idle_reset_seconds: float | None = None,
     ) -> SaxoClient:
         """Load client from OAuth token JSON (infers live/sim from filename or base_uri)."""
         path = Path(token_file)
@@ -116,6 +123,8 @@ class SaxoClient:
             environment=resolved,
             base_uri=str(raw_base) if raw_base else None,
             request_params=request_params,
+            timeout=timeout,
+            idle_reset_seconds=idle_reset_seconds,
         )
 
     @property

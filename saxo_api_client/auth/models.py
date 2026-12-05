@@ -7,7 +7,6 @@ Modifications (c) 2025 nohikomiso, MIT License.
 
 import json
 from base64 import urlsafe_b64decode
-from datetime import datetime
 from enum import Enum
 from time import time
 from typing import Any
@@ -19,7 +18,6 @@ from pydantic import (
     ConfigDict,
     Field,
     GetCoreSchemaHandler,
-    field_validator,
     model_validator,
 )
 from pydantic_core import core_schema
@@ -131,14 +129,14 @@ class OpenAPIAppConfig(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def strip_base_url_suffix(self) -> "OpenAPIAppConfig":
+    def strip_base_url_suffix(self) -> OpenAPIAppConfig:
         """Strip forward slash form base URL."""
         if self.api_base_url:
             self.api_base_url = HttpsUrl(str(self.api_base_url).rstrip("/"))
         return self
 
     @model_validator(mode="after")
-    def derive_env_fields(self) -> "OpenAPIAppConfig":
+    def derive_env_fields(self) -> OpenAPIAppConfig:
         """Set environment and streaming URL based on environment."""
         if "sim.logonvalidation" in str(self.auth_endpoint):
             self.env = APIEnvironment.SIM
@@ -149,7 +147,7 @@ class OpenAPIAppConfig(BaseModel):
         return self
 
     @classmethod
-    def parse_obj(cls, obj: Any) -> "OpenAPIAppConfig":
+    def parse_obj(cls, obj: Any) -> OpenAPIAppConfig:
         """Pydantic v1 compatibility shim."""
         try:
             return cls.model_validate(obj)
@@ -194,7 +192,7 @@ class TokenData(BaseModel):
         return values
 
     @classmethod
-    def parse_obj(cls, obj: Any) -> "TokenData":
+    def parse_obj(cls, obj: Any) -> TokenData:
         """Pydantic v1 compatibility shim."""
         try:
             return cls.model_validate(obj)

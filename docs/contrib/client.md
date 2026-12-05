@@ -83,9 +83,11 @@ client.flatten_force_open(asset_type="FxSpot", uic=42)
 | `open_market` / `open_limit` / `open_stop` / `open_stop_limit` | 新規（`is_force_open` 必須） |
 | `close_fifo_market` / `close_fifo_limit` / `close_fifo_stop` | FIFO 決済 |
 | `close_force_open_market` / `close_force_open_limit` / `close_force_open_stop` | FO 明示決済 |
-| `resolve_force_open_close_target` | 部分決済後の残 FO / RelatedPositionId 再解決 |
+| `resolve_force_open_close_target` | 部分決済後の残 FO / RelatedPositionId 再解決（`strict_lineage=True` で他建玉への誤フォールバック抑止） |
+| `close_force_open_with_recovery` | FO 明示決済 → stale id 時のみ血統追跡回復（`allow_clear_force_open=False` / `allow_fifo_fallback=False` 既定） |
 | `reduce_force_open_leg` | 部分 → 再解決 → 残量 close を 1 本化 |
-| `flatten_force_open` | ClearForceOpen 一掃 |
+| `flatten_force_open` | ClearForceOpen 一掃（UIC ネット全体を消すため試験掃除には使わない） |
+| `change_order` | 既存注文（Stop / Limit 等）の価格・数量変更（`PATCH /trade/v2/orders`） |
 | `iter_open_positions` | PositionId / RelatedPositionId / Status 正規化一覧 |
 
 曖昧な `close_position()` は提供しない。
@@ -182,7 +184,20 @@ print(result.get("PreCheckResult"))
 - **Stock**: API 非対応のため、`SaxoClient` が送信前に自動除去します。
 - **CFD / FX**: `IsForceOpen=True` で両建て可能です。決済は `close_force_open_*`。
 
+## 口座・注文照会 / セッション / WS 購読ファサード
+
+- **残高・セッション**: `get_account_balance(client_key=..., account_key=...)`（`account_key` 指定時は口座スコープ `AccountBalances`）、`get_session_capabilities()`、`upgrade_trade_level()`
+- **銘柄・気配**: `search_instruments(keywords, asset_types=...)`、`iter_price_quotes(...)`（Live 単体 vs SIM 配列を吸収する `normalize_infoprice_rows` 内蔵）
+- **ENS 履歴・注文詳細（ホットパス `retry_on_rate_limit=False` 対応）**:
+  - `get_open_orders(retry_on_rate_limit=...)`、`get_order_details(order_id, retry_on_rate_limit=...)`
+  - `get_order_activities(order_id=..., ...)`（単一注文の `SourceOrderId` 照会）
+  - `get_order_activities_range(from_datetime=..., to_datetime=...)`（`$skip` 非対応 ENS の時間分割＋二分探索ページネーション）
+  - `get_closed_positions(from_datetime=..., to_datetime=...)`
+- **トークン・WS 購読管理**: `api`（読み取り専用 `API` プロパティ）、`access_token`、`environment`、`update_access_token()`、`reauthorize_streaming_context_with_status()`、`subscribe_positions()`、`subscribe_orders()`、`subscribe_balances()`、`remove_*_subscription()`
+- **HTTP 堅牢化・エラー判定**: `API` は既定 `(10.0, 30.0)` タイムアウトと `IdleResettingSession` を内蔵。`saxo_api_client.exceptions` は `is_order_not_found_error` / `is_position_already_closed_error` / `is_illegal_instrument_error` / `extract_order_id_from_response` を提供。
+
 ## 関連
 
 - [option_trader.md](option_trader.md) — オプション取引用 Layer 3
 - [orders.md](orders.md) — Layer 2 注文ビルダー（PositionOpen / PositionClose）
+- [websocket.md](websocket.md) — WebSocket ランナー・投影状態機械（`contrib.ws`）

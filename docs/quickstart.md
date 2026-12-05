@@ -51,7 +51,7 @@ client = API(access_token=token)
 
 # OAuth 保存 JSON から（ファイル名または base_uri から推論）
 # from saxo_api_client.contrib.client import SaxoClient
-# client = SaxoClient.from_token_file("saxo_token_live_live.json")._api
+# client = SaxoClient.from_token_file("saxo_token_live_live.json").api
 
 # 2. リクエストの作成
 r = pf.balances.AccountBalancesMe()

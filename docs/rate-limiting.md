@@ -33,7 +33,7 @@ Defaults and tuning: `RateLimitPolicy` in `rate_limit.py`.
 
 `API.request(..., retry_on_rate_limit=False)` **does not sleep or retry** on 429. The response is returned to the error path and raises `OpenAPIError(429, ...)`.
 
-Use this for **latency-sensitive, slice-sized** work (e.g. ENS fill lookup in `trading_core`) where a 30–60s block would stall the OMS. Those call sites may apply their own short cooldown.
+Use this for **latency-sensitive, slice-sized** work (e.g., ENS order fill lookup in a trading engine) where a 30–60s block would stall the loop. Those call sites may apply their own short cooldown.
 
 ---
 

@@ -23,67 +23,41 @@ from saxo_api_client.contrib.ws import (
 )
 ```
 
-## 関数
-
-### decode_ws_msg
-
-WebSocket から受信した生のバイナリデータをデコードします。
-ストリームには異なるソース（ReferenceId で識別）からのメッセージが含まれる場合があるため、ジェネレータとして実装されており、メッセージごとに辞書を返します。
+## 使用例（`SaxoClient` 購読 ＋ `SaxoWebSocketRunner` ＋ `ProjectedBook`）
 
 ```python
-def decode_ws_msg(raw: bytes) -> Generator[dict, None, None]:
-    ...
-```
-
-**引数:**
-*   `raw` (bytes): WebSocket から受信した生のバイナリデータ。
-
-**戻り値:**
-*   `Generator[dict]`: デコードされたメッセージのジェネレータ。各メッセージは以下の構造を持ちます：
-
-```python
-{
-    'refid': str,       # サブスクリプション作成時に指定した ReferenceId
-    'msgId': int,       # メッセージ識別子
-    'msg': dict | Any   # 解析された JSON ペイロード、または生のペイロード
-}
-```
-
-## 使用例
-
-一般的な WebSocket クライアント（例: `websocket-client` ライブラリ）と組み合わせて使用する例です。
-
-```python
-import websocket
-from saxo_api_client.contrib.ws.stream import decode_ws_msg
-
-def on_message(ws, message):
-    # 受信したバイナリメッセージをデコード
-    for msg in decode_ws_msg(message):
-        print(f"Reference ID: {msg['refid']}")
-        print(f"Payload: {msg['msg']}")
-
-def on_error(ws, error):
-    print(error)
-
-def on_close(ws):
-    print("### closed ###")
-
-# WebSocket 接続（認証トークンが必要）
-token = "YOUR_ACCESS_TOKEN"
-context_id = "YOUR_CONTEXT_ID"
-url = f"wss://sim-streaming.saxobank.com/sim/oapi/streaming/ws/connect?contextId={context_id}&authorization={token}"
-
-ws = websocket.WebSocketApp(
-    url,
-    on_message=on_message,
-    on_error=on_error,
-    on_close=on_close
+import asyncio
+from saxo_api_client.contrib.client import SaxoClient
+from saxo_api_client.contrib.ws import (
+    ProjectedBook,
+    SaxoWebSocketRunner,
+    apply_stream_payload,
+    extract_snapshot_rows,
 )
 
-# ストリーミング開始
-ws.run_forever()
-```
+async def main() -> None:
+    client = SaxoClient.from_token_file("saxo_token.json")
+    context_id = "ctx-portfolio-1"
+    book = ProjectedBook()
 
-**注意:**
-WebSocket 接続を確立する前に、OpenAPI のエンドポイント（例: `root_services.subscriptions`）を使用してサブスクリプションを作成し、`ContextId` と `ReferenceId` を設定する必要があります。
+    pos_sub = client.subscribe_positions(context_id=context_id, reference_id="POS_MAIN")
+    ord_sub = client.subscribe_orders(context_id=context_id, reference_id="ORD_MAIN")
+    book.apply_snapshot_positions(extract_snapshot_rows(pos_sub))
+    book.apply_snapshot_orders(extract_snapshot_rows(ord_sub))
+
+    runner = SaxoWebSocketRunner(
+        ws_base_url="wss://sim-streaming.saxobank.com/sim",
+        context_id=context_id,
+        token_provider=lambda: client.access_token,
+        on_message=lambda msg: apply_stream_payload(
+            book,
+            str(msg.get("refid") or ""),
+            msg.get("msg"),
+            positions_ref="POS_MAIN",
+            orders_ref="ORD_MAIN",
+        ),
+    )
+    await runner.listen_once(timeout_seconds=10.0)
+
+asyncio.run(main())
+```

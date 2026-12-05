@@ -27,7 +27,8 @@ The defining feature of this library is its design, which allows AI assistants (
 3. **Rich Examples and Schemas**: Includes over 275 JSON Schemas (`docs/schemas/`) and ready-to-run workflow examples (`docs/examples/`).
 4. **Strict Typing (Python 3.13+)**: Designed for static analysis using tools like `mypy` to prevent runtime bugs before they happen.
 5. **Dynamic Rate Limit Handling**: Automatically detects HTTP 429 rate limit errors from the API, dynamically parses the rate limit reset time, waits, and retries.
-6. **Robust Authentication Support**: Fully integrated OAuth 2.0 authentication and session management. No external libraries required.
+6. **Production HTTP & WebSocket Resilience**: Built-in finite `(connect, read)` timeouts, idle connection pool reset (`IdleResettingSession`), and async WebSocket streaming (`SaxoWebSocketRunner`, `ProjectedBook`, `ProjectedBalances`) with delta merging and `_resetsubscriptions` support.
+7. **Robust Authentication Support**: Fully integrated OAuth 2.0 authentication and session management. No external libraries required.
 
 ---
 
@@ -164,7 +165,8 @@ client = API(access_token=token, trace_dir="api_traces")  # Can also be enabled 
 To shield developers from the complexity of Saxo Bank's APIs (such as mandatory `AccountKey` injection and resolving Tickers to numeric `Uic`s), this library provides a robust 3-Tier Architecture.
 
 - **Layer 3 (High-Level API - Recommended)**: `SaxoClient`, `OptionTrader`
-  - Primary facade for trading. Prefer intent methods on `SaxoClient`: `open_*`, `close_fifo_*`, `close_force_open_*`, `flatten_force_open`, `iter_open_positions`.
+  - Primary facade for trading, portfolio, ENS history, capabilities, and subscriptions. Prefer intent methods on `SaxoClient`: `open_*`, `close_fifo_*`, `close_force_open_*`, `close_force_open_with_recovery`, `flatten_force_open`, `change_order`, `iter_open_positions`, `get_order_activities_range`, `subscribe_positions`/`orders`/`balances`.
+  - Use `client.api` (read-only property) when low-level `API` transport access is needed (e.g., `OptionTrader(client.api)` or un-wrapped endpoints).
   - Legacy one-liners (`market_order`, `limit_order`, `stop_order`, …) remain for simple cases; do not use them to close ForceOpen legs.
   - Resolves tickers (Symbol) to `Uic` (including `PrimaryListing` fallback when multiple hits occur).
   - Injects `AccountKey` and builds nested order parameters. (`SaxoTrader` was removed; do not import it.)
@@ -194,13 +196,13 @@ Run the authentication manager and the trading/data execution logic in separate,
 
 ---
 
-## ⚠️ Disclaimer: Streaming Features
+## 📡 WebSocket Streaming (`saxo_api_client.contrib.ws`)
 
-The streaming features in this library (Saxo-OpenAPI) are currently under active development and considered incomplete.
+The streaming toolkit covers both price and portfolio/balances WebSockets:
 
-- **Supported Scope**: Basic connectivity establishment and resource subscription registration are tested and work.
-- **Missing Features**: Message decoding efficiency, dynamic reconnection handling, parallel processing safety, and performance optimization are not yet implemented.
-- **Recommendation**: For production real-time trading or heavy data ingestion, **do not rely on the built-in streaming features; implement your own robust stream handling instead.**
+- **Subscription management (`SaxoClient`)**: `add_price_subscription`, `remove_price_subscription`, `remove_all_subscriptions`, `subscribe_positions`, `subscribe_orders`, `subscribe_balances`, and `remove_*_subscription` (including `replace_reference_id` atomic swaps).
+- **Wire & projection (`contrib.ws`)**: `build_ws_connect_url`, `decode_ws_msg`, `deep_merge_saxo_delta` (`null` key removal), `extract_snapshot_rows`, `extract_balance_snapshot`, `ProjectedBook`, `ProjectedBalances`, and `_resetsubscriptions` control handling.
+- **Async runner (`SaxoWebSocketRunner`)**: Supports persistent reconnect loops with exponential backoff and maintenance pause hooks (`run`), as well as bounded-time frame listening (`listen_once`). See [docs/contrib/websocket.md](docs/contrib/websocket.md).
 
 ---
 

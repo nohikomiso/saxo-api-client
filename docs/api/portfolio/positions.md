@@ -29,7 +29,7 @@ for row in client.iter_open_positions(uic=42):
     print(row["position_id"], row["is_force_open"], row["amount"])
 
 # 低レベル
-api = client._api
+api = client.api
 r = pf.positions.PositionsQuery(params={"ClientKey": "...", "AccountKey": client.account_key})
 api.request(r)
 ```

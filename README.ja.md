@@ -27,7 +27,8 @@ Saxo Bank OpenAPI を Python から効率的かつ安全に利用するための
 3. **豊富な実行例とスキーマ**: 275 個超の JSON Schema（`docs/schemas/`）と、すぐ動かせるワークフロー例（`docs/examples/`）を同梱。
 4. **厳格な型定義（Python 3.13+）**: `mypy` 等の静的解析を前提とし、実行前にバグを防ぎます。
 5. **動的レート制限処理**: API の HTTP 429 を検知し、リセット時刻を解析して待機・リトライします。
-6. **堅牢な認証サポート**: OAuth 2.0 認証とセッション管理を内蔵。外部ライブラリ不要です。
+6. **HTTP / WebSocket の堅牢性**: 有限の `(connect, read)` タイムアウト、アイドル接続プール自動リセット（`IdleResettingSession`）、および差分マージ・`_resetsubscriptions` 対応の非同期 WebSocket ストリーミング（`SaxoWebSocketRunner`, `ProjectedBook`, `ProjectedBalances`）を内蔵。
+7. **堅牢な認証サポート**: OAuth 2.0 認証とセッション管理を内蔵。外部ライブラリ不要です。
 
 ---
 
@@ -164,7 +165,8 @@ client = API(access_token=token, trace_dir="api_traces")  # 引数でも有効�
 Saxo Bank API 特有の複雑さ（必須の `AccountKey` 注入、ティッカーから数値 `Uic` への解決など）から開発者を守るため、本ライブラリは次の 3 層（＋ Transport）構成です。
 
 - **Layer 3（高レベル API・推奨）**: `SaxoClient`, `OptionTrader`
-  - 取引の主入口。`SaxoClient` では意図別の `open_*` / `close_fifo_*` / `close_force_open_*` / `flatten_force_open` / `iter_open_positions` を優先
+  - 取引・ポートフォリオ・ENS 履歴・権限・購読管理の主入口。`SaxoClient` では意図別の `open_*` / `close_fifo_*` / `close_force_open_*` / `close_force_open_with_recovery` / `flatten_force_open` / `change_order` / `iter_open_positions` / `get_order_activities_range` / `subscribe_*` を優先
+  - 低レベル `API` トランスポートが必要な場面（`OptionTrader(client.api)` や未ラップエンドポイント）は公開読み取り専用プロパティ `client.api` を使用
   - レガシーの `market_order` / `limit_order` / `stop_order` 等は簡易用途向け。ForceOpen 決済には使わない
   - ティッカー（Symbol）を `Uic` に解決（複数ヒット時は `PrimaryListing` フォールバック）
   - `AccountKey` を注入し、ネストした注文パラメータを構築する（旧 `SaxoTrader` は削除済み。import しないこと）
@@ -194,13 +196,13 @@ Saxo Bank API 特有の複雑さ（必須の `AccountKey` 注入、ティッカ�
 
 ---
 
-## ⚠️ 注意: ストリーミング機能
+## 📡 WebSocket ストリーミング（`saxo_api_client.contrib.ws`）
 
-本ライブラリのストリーミング機能は開発途上で、未完成とみなしてください。
+価格およびポートフォリオ／残高 WebSocket 向けの汎用ストリーミング基盤を提供します。
 
-- **対応範囲**: 接続確立と購読登録は動作確認済み
-- **未実装**: 受信デコード効率、動的再接続、並列安全性、性能最適化など
-- **推奨**: 本番のリアルタイム取引や大量データ取得では、**内蔵ストリーミングに頼らず独自の受信実装を使うこと**
+- **購読管理（`SaxoClient`）**: `add_price_subscription`, `remove_price_subscription`, `remove_all_subscriptions`, `subscribe_positions`, `subscribe_orders`, `subscribe_balances`, `remove_*_subscription`（`replace_reference_id` による置換対応）
+- **電文・投影（`contrib.ws`）**: `build_ws_connect_url`, `decode_ws_msg`, `deep_merge_saxo_delta`（`null` キー削除）, `extract_snapshot_rows`, `extract_balance_snapshot`, `ProjectedBook`, `ProjectedBalances`, `_resetsubscriptions` 制御処理
+- **非同期ランナー（`SaxoWebSocketRunner`）**: 指数バックオフ再接続＋休止フック付きの常駐ループ（`run`）と時間窓受信（`listen_once`）をサポート。詳細: [docs/contrib/websocket.md](docs/contrib/websocket.md)
 
 ---
 

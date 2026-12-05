@@ -101,13 +101,25 @@ client.flatten_force_open(asset_type="FxSpot", uic=42)
 
 # Legacy one-liners (low-level; amount sign = side). Prefer open_*/close_* for FO.
 client.market_order(asset_type="FxSpot", uic=21, amount=10000, IsForceOpen=False)
+client.change_order(order_id="12345", asset_type="FxSpot", amount=10000, order_price=150.5)
 client.validate_order(order_builder_instance)
 client.cancel_order(order_id)
+
+# Recovery-aware ForceOpen close (strict lineage; ClearForceOpen/FIFO disabled by default)
+client.close_force_open_with_recovery(
+    position_id=pid, asset_type="FxSpot", uic=42, amount=10000, buy_sell="Sell",
+)
+
+# Account-scoped balance / ENS history bisection / session capabilities
+bal = client.get_account_balance(account_key=client.account_key)
+rows = client.get_order_activities_range(from_datetime=t0, to_datetime=t1)
+caps = client.get_session_capabilities()
 ```
 
 Keyword style: `asset_type` first; resolve with `symbol=` and/or `uic=`.
 
 `IsForceOpen`: stripped automatically for Stock; allowed for FX/CFD (hedging).
+Use `client.api` (read-only property) instead of private `client._api` whenever raw `API` transport is needed (e.g., `OptionTrader(client.api)`).
 
 ---
 
@@ -132,7 +144,8 @@ summary = client.summarize_client_netting()
 - **`access_token` only → simulation gateway.** Live tokens need `environment="live"`, `SaxoClient.from_token_file`, or `auth_client` (infers from `app_config`). 401 on `/sim/openapi/` usually means environment mismatch.
 - Rate limits: SessionOrders is strict; space order calls (~1s).
 - ForceOpen close requires **PositionId + nested Orders** — never standalone opposite stop/limit.
-- Do not invent undocumented fields; prefer Layer 3 methods.
+- Do not invent undocumented fields; prefer Layer 3 methods (`SaxoClient` / `OptionTrader`) and `saxo_api_client.exceptions` error classifiers (`is_order_not_found_error`, `is_position_already_closed_error`, `extract_order_id_from_response`).
+- `API` enables finite `(10.0, 30.0)` default timeouts and `IdleResettingSession` out of the box; hot-path lookups can pass `retry_on_rate_limit=False` (`get_open_orders`, `get_order_details`, `get_order_activities`).
 - For WebSocket streaming, combine `SaxoClient` subscription methods (`add_price_subscription`, `subscribe_positions`, `subscribe_orders`, `subscribe_balances`) with `saxo_api_client.contrib.ws` (`SaxoWebSocketRunner`, `ProjectedBook`, `ProjectedBalances`, `build_ws_connect_url`, `decode_ws_msg`).
 - Wheel does **not** ship full `docs/` or `.ai/`; this GUIDE + README are the installed agent sources. Clone the repo for full docs.
 

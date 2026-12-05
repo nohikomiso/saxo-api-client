@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **HTTP resilience (`saxo_api_client.client`)**: `IdleResettingSession` (drops pooled adapters after idle timeout or transport errors) and finite default `(10.0, 30.0)` request timeouts on `API` (`timeout` / `idle_reset_seconds` options; explicit `request_params["timeout"]` still honored).
+- **Rate limit module (`saxo_api_client.rate_limit`)**: `RateLimitPolicy`, `RateLimiter`, `compute_429_wait`, `retry_on_rate_limit=False` opt-out on `API.request` and hot-path `SaxoClient` methods.
+- **Error & response helpers (`saxo_api_client.exceptions`, `contrib.client`)**: `is_order_not_found_error`, `is_position_already_closed_error`, `is_illegal_instrument_error`, `is_wrong_side_of_market_message`, `is_position_not_closeable_message`, `is_not_tradeable_message`, `extract_order_id_from_response`, and `normalize_infoprice_rows`.
+- **Expanded `SaxoClient` facade**:
+  - Public `.api` property, `access_token`, `environment`, `update_access_token`, `get_token_info`, `reauthorize_streaming_context`, `reauthorize_streaming_context_with_status`.
+  - `change_order`, `close_force_open_with_recovery` (`strict_lineage=True` default, `allow_clear_force_open=False` / `allow_fifo_fallback=False` safe defaults), `close_clear_force_open_market`.
+  - Account-scoped `get_account_balance(account_key=...)`, `get_session_capabilities`, `change_session_capabilities`, `upgrade_trade_level`, `search_instruments`, `iter_price_quotes`.
+  - `get_order_details`, `get_order_activities`, `get_order_activities_range` (time-sliced binary bisection for `$skip`-less ENS pagination), `get_closed_positions`.
+  - Portfolio/orders/balances WS subscription helpers (`subscribe_positions`, `subscribe_orders`, `subscribe_balances`, `remove_*_subscription`).
+- **WebSocket streaming toolkit (`saxo_api_client.contrib.ws`)**: `build_ws_connect_url`, `deep_merge_saxo_delta`, `extract_snapshot_rows`, `extract_balance_snapshot`, `ProjectedBook`, `ProjectedBalances`, `handle_control_message`, `apply_stream_payload`, `apply_balances_stream_payload`, and `SaxoWebSocketRunner`.
+- **Auth (`saxo_api_client.auth`)**: Support `DefaultRedirectUrl` and non-localhost `RedirectUrls` in `OpenAPIAppConfig` / `validate_redirect_url`.
+
+### Fixed
+
+- `resolve_force_open_close_target`: `strict_lineage=True` prevents falling back to unrelated ForceOpen legs; `preferred_buy_sell` guards against opposite-side matches; flags `PartiallyClosed` ghost `RelatedPositionId` remainders for explicit `ClearForceOpen` handling.
+
 ## 1.3.0 — 2026-08-07
 
 ### Added

@@ -82,7 +82,8 @@ client = API(access_token=token, environment="live")
 
 # または OAuth 保存 JSON から（ファイル名 / base_uri から推論）
 # from saxo_api_client.contrib.client import SaxoClient
-# client = SaxoClient.from_token_file("saxo_token_live_live.json")._api
+# saxo_client = SaxoClient.from_token_file("saxo_token_live_live.json")
+# client = saxo_client.api  # 生 API が必要な場合のみ公開プロパティを使用
 
 r = pf.balances.AccountBalancesMe()
 rv = client.request(r)

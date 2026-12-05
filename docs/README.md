@@ -11,8 +11,8 @@ Saxo Bank OpenAPI の Python クライアントライブラリ
 - **103+ エンドポイント**: ポートフォリオ管理、取引実行、参照データ取得など、幅広い機能をカバー
 - **8つのカテゴリ**: Portfolio, Trading, ReferenceData, AccountHistory, RootServices, Chart, EventNotificationServices, ValueAdd
 - **Contrib モジュール**: 意図別の注文ビルダー（`PositionOpen` / `PositionClose`）と `SaxoClient` / `OptionTrader`。低レベルに `MarketOrder` / `LimitOrder` など
-- **WebSocket Streaming**: リアルタイム価格配信とポジション更新
-- **Rate limiting**: 429 リトライと事前スロットル — [rate-limiting.md](rate-limiting.md)
+- **WebSocket Streaming (`contrib.ws`)**: `SaxoWebSocketRunner`（再接続／時間窓受信）、`ProjectedBook` / `ProjectedBalances`（差分投影・`_resetsubscriptions` 制御）、`build_ws_connect_url`、`decode_ws_msg`
+- **HTTP & Rate limiting**: 既定タイムアウト・`IdleResettingSession`、429 リトライと事前スロットル — [rate-limiting.md](rate-limiting.md)
 - **包括的なドキュメント**: 全エンドポイントの日本語ドキュメント、JSON Schema、実行可能なコード例
 - **AI ナビゲーション**: `.ai/index.json` による構造化メタデータで効率的なエンドポイント検索
 
@@ -133,19 +133,12 @@ docs/
 
 ## 開発者向け
 
-### ドキュメントリンクの検証
-
-ドキュメント内の内部リンクを検証するスクリプトが用意されています:
+### テストとドキュメント検証
 
 ```bash
 # ライブラリルートから実行
-./scripts/validate_links.py
-
-# または uv 経由で実行
-uv run scripts/validate_links.py
+uv run pytest -q
 ```
-
-このスクリプトは、ライブラリがどこにインストールされていても正しく動作し、すべての内部リンクが有効であることを確認します。
 
 ## サポート
 

@@ -56,4 +56,4 @@ Share one `RateLimiter` across multiple `API` instances if you run parallel work
 
 - Watch logs: `Rate limit proactive wait`, `Rate limit exceeded (429)`.
 - Persistent 429 after max retries → reduce call frequency, widen proactive thresholds, or split read vs write lanes.
-- **Application integrators** (e.g. saxso_option_trader): pair this L1 policy with your own hot-path rules — see the consumer runbook `docs/runbooks/saxo_http_rate_limit.md` in that application repo (`retry_on_rate_limit=False` + L2 cooldown).
+- **Application integrators** (trading engines / daemons): pair this L1 policy with application-level hot-path rules — e.g., pass `retry_on_rate_limit=False` on slice-sensitive polling (`get_open_orders`, `get_order_details`, `get_order_activities`) and enforce a short local cooldown on `OpenAPIError(429)` so a single poll cannot stall the execution loop.

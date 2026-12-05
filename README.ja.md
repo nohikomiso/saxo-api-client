@@ -114,13 +114,13 @@ print("Balance:", balance)
 
 # 市場が開き、注文が受け付けられるか確認してから成行
 if client.is_order_accepted(symbol="AAPL", asset_type=AssetType.CfdOnStock, order_type=OrderType.Market):
-    # UIC 解決を気にせず成行注文
-    # 「新規建て」が明確なら client.open_* を推奨
-    response = client.market_order(
+    # UIC 解決を気にせず成行注文（新規建ては open_* を推奨）
+    response = client.open_market(
         symbol="AAPL",
         amount=10,
+        buy_sell="Buy",
         asset_type=AssetType.CfdOnStock,
-        IsForceOpen=False,
+        is_force_open=False,
     )
     print("Order placed:", response)
 else:
@@ -208,14 +208,16 @@ Saxo Bank API 特有の複雑さ（必須の `AccountKey` 注入、ティッカ�
 
 ## 📂 ディレクトリ構成
 
-- `saxo_api_client/`: コア実装。AI 向けにコンパクトな docstring
+- `saxo_api_client/`: コア実装。AI 向けにコンパクトな docstring（同梱ガイドは `saxo_api_client/agent/GUIDE.md`）
 - `docs/api/`: **[メイン]** 全エンドポイントの日本語ドキュメント
+- `docs/contrib/`: 高レベルファサードガイド（`client.md`, `option_trader.md`, `orders.md`, `websocket.md`）
+- `docs/rate-limiting.md`: HTTP 429 リトライ・事前スロットル・`retry_on_rate_limit=False` 解説
 - `docs/schemas/`: リクエスト／レスポンス用 JSON Schema（270 超）
 - `docs/examples/`: 実践的ワークフロー例（残高、注文、ストリーミングなど）
-- `saxo_api_client/contrib/`: 高レベルファサード（`SaxoClient`, `OptionTrader`）と注文ビルダー
-- `samples/`: **[New]** 実環境／SIM での検証スクリプト（FX、オプション、注文ライフサイクルなど）
+- `saxo_api_client/contrib/`: 高レベルファサード（`SaxoClient`, `OptionTrader`）、注文ビルダー、WebSocket 基盤（`ws/`）
+- `samples/`: 実環境／SIM での検証スクリプト（FX、オプション、注文ライフサイクルなど）
 - `tests/`: ライブラリの単体・結合テスト
-- `.ai/`: AI アシスタント用の構造化インデックスとメトリクス
+- `.ai/`: AI アシスタント用の構造化インデックス（`index.json`）とメトリクス
 
 ---
 

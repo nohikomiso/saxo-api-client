@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 — 2026-12-05
 
 ### Added
 
@@ -15,6 +15,7 @@
   - Portfolio/orders/balances WS subscription helpers (`subscribe_positions`, `subscribe_orders`, `subscribe_balances`, `remove_*_subscription`).
 - **WebSocket streaming toolkit (`saxo_api_client.contrib.ws`)**: `build_ws_connect_url`, `deep_merge_saxo_delta`, `extract_snapshot_rows`, `extract_balance_snapshot`, `ProjectedBook`, `ProjectedBalances`, `handle_control_message`, `apply_stream_payload`, `apply_balances_stream_payload`, and `SaxoWebSocketRunner`.
 - **Auth (`saxo_api_client.auth`)**: Support `DefaultRedirectUrl` and non-localhost `RedirectUrls` in `OpenAPIAppConfig` / `validate_redirect_url`.
+- **Agent navigation & docs**: Added `agent_guide` and `facades` sections to `.ai/index.json`, updated `GUIDE.md`, READMEs, `docs/contrib/`, `docs/rate-limiting.md`, `docs/quickstart.md`, and `docs/MIGRATION.md` for PyPI release consistency.
 
 ### Fixed
 

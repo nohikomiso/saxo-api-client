@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from saxo_api_client import __version__
 from saxo_api_client.agent import read_guide, write_guide
 from saxo_api_client.agent.__main__ import main
 
@@ -51,4 +52,4 @@ def test_cli_version(capsys):
     with pytest.raises(SystemExit) as exc:
         main(["--version"])
     assert exc.value.code == 0
-    assert "1.3.0" in capsys.readouterr().out
+    assert __version__ in capsys.readouterr().out

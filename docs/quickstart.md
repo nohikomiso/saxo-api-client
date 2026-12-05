@@ -10,13 +10,19 @@
 
 ## ステップ 1: インストール
 
-**pip を使用する場合**
+**推奨（PyPI）:**
+
 ```bash
-pip install git+https://github.com/nohikomiso/saxo-api-client.git
+pip install saxo-api-client
+# または
+uv add saxo-api-client
 ```
 
-**uv を使用する場合**
+**任意（GitHub tip / 未リリースコミット）:**
+
 ```bash
+pip install git+https://github.com/nohikomiso/saxo-api-client.git
+# または
 uv add git+https://github.com/nohikomiso/saxo-api-client.git
 ```
 

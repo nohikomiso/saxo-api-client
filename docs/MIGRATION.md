@@ -115,8 +115,15 @@ responses = {
 ### 新ディレクトリ構造
 
 ```
-libs/ (monorepo root)
-├── saxo_api_client/ (this repository root)
+saxo-api-client/ (repository root)
+├── saxo_api_client/
+│   ├── agent/
+│   │   └── GUIDE.md                 # 同梱エージェントガイド
+│   ├── contrib/
+│   │   ├── client.py                # SaxoClient (Layer 3 ファサード)
+│   │   ├── option_trader.py         # OptionTrader
+│   │   ├── orders/                  # PositionOpen / PositionClose 等
+│   │   └── ws/                      # SaxoWebSocketRunner / ProjectedBook 等
 │   ├── endpoints/
 │   │   ├── portfolio/
 │   │   │   ├── balances.py          # 最小限docstring（1行+リンク）
@@ -140,12 +147,14 @@ libs/ (monorepo root)
 │   │   │   └── ...
 │   │   └── ...
 │   ├── contrib/
+│   │   ├── client.md
 │   │   ├── orders.md
 │   │   ├── websocket.md
 │   │   └── ...
 │   └── examples/
 │       ├── check_balance.md
 │       ├── place_market_order.md
+│       ├── close_position.md
 │       └── ...
 └── .ai/
     └── index.json                   # AIナビゲーションメタデータ
@@ -340,16 +349,16 @@ print(AccountBalancesMe.__doc__)  # ← ここで展開済みのdocstringが表�
 
 **対処**: Phase 1-6 完了後は、Markdownドキュメントを直接更新してください。
 
-### Q3: 変換スクリプトがエラーを出す
+### Q3: 実行やインポートがエラーを出す
 
 **確認事項**:
-- Python 3.8以上を使用しているか
-- saxo_api_client がインストールされているか（例: `pip install git+https://github.com/nohikomiso/saxo-api-client.git`）
-- responsesファイルがすべて存在するか
+- Python 3.13 以上を使用しているか
+- `saxo-api-client` がインストールされているか（例: `pip install saxo-api-client` または `uv add saxo-api-client`）
+- `docs/` や `.ai/` を参照する場合はリポジトリを clone しているか（PyPI wheel 同梱のガイドは `saxo-api-client agent-guide`）
 
 ## 参考資料
 
-- 要件定義: `.kiro/specs/saxo-api-client-refactoring/requirements.md`
-- 技術設計: `.kiro/specs/saxo-api-client-refactoring/design.md`
-- タスク一覧: `.kiro/specs/saxo-api-client-refactoring/tasks.md`
-- AI Navigation: `.ai/index.json`
+- [README.md](../README.md) / [README.ja.md](../README.ja.md) — 全体概要・3 層アーキテクチャ
+- [docs/README.md](README.md) — ドキュメント総合インデックス
+- [saxo_api_client/agent/GUIDE.md](../saxo_api_client/agent/GUIDE.md) — AI エージェント向け正本ガイド
+- AI Navigation: [`.ai/index.json`](../.ai/index.json)

@@ -115,12 +115,12 @@ print("Balance:", balance)
 # Safely check if the market is open and the order is accepted
 if client.is_order_accepted(symbol="AAPL", asset_type=AssetType.CfdOnStock, order_type=OrderType.Market):
     # Place a market order without worrying about Uic resolution
-    # Prefer client.open_* when intent is explicitly "open a new position"
-    response = client.market_order(
+    response = client.open_market(
         symbol="AAPL",
         amount=10,
+        buy_sell="Buy",
         asset_type=AssetType.CfdOnStock,
-        IsForceOpen=False,
+        is_force_open=False,
     )
     print("Order placed:", response)
 else:
@@ -208,14 +208,16 @@ The streaming toolkit covers both price and portfolio/balances WebSockets:
 
 ## 📂 Directory Structure
 
-- `saxo_api_client/`: Core library source code. Compact docstrings optimized for AI tools.
+- `saxo_api_client/`: Core library source code (compact docstrings; packaged guide at `saxo_api_client/agent/GUIDE.md`).
 - `docs/api/`: **[Main]** Japanese documentation for all endpoints.
+- `docs/contrib/`: High-level facade guides (`client.md`, `option_trader.md`, `orders.md`, `websocket.md`).
+- `docs/rate-limiting.md`: HTTP 429 retry policy and `retry_on_rate_limit=False` guidance.
 - `docs/schemas/`: Over 270 JSON Schemas representing requests and responses.
 - `docs/examples/`: Practical workflow examples (balance check, order execution, streaming, etc.).
-- `saxo_api_client/contrib/`: High-level facades (`SaxoClient`, `OptionTrader`) and order builders.
-- `samples/`: **[New]** Example scripts to verify operations in real/SIM environments (FX, options, order lifecycles).
+- `saxo_api_client/contrib/`: High-level facades (`SaxoClient`, `OptionTrader`), order builders, and WebSocket toolkit (`ws/`).
+- `samples/`: Example scripts to verify operations in real/SIM environments (FX, options, order lifecycles).
 - `tests/`: Unit and integration tests for the library.
-- `.ai/`: Structured index and metrics metadata for AI assistants.
+- `.ai/`: Structured navigation map (`index.json`) for AI assistants.
 
 ---
 

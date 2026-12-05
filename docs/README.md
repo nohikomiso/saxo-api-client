@@ -30,13 +30,19 @@ Saxo Bank OpenAPI の Python クライアントライブラリ
 
 ## インストール
 
-**pip を使用する場合**
+**推奨（PyPI）** — pip / uv どちらでも可:
+
 ```bash
-pip install git+https://github.com/nohikomiso/saxo-api-client.git
+pip install saxo-api-client
+# または
+uv add saxo-api-client
 ```
 
-**uv を使用する場合**
+**任意（GitHub tip / 未リリースコミット）:**
+
 ```bash
+pip install git+https://github.com/nohikomiso/saxo-api-client.git
+# または
 uv add git+https://github.com/nohikomiso/saxo-api-client.git
 ```
 
@@ -55,6 +61,8 @@ docs/
 ├── README.md              # このファイル
 ├── quickstart.md          # 5分チュートリアル
 ├── authentication.md      # 認証設定ガイド
+├── rate-limiting.md       # レート制限・429リトライ・retry_on_rate_limit=False
+├── MIGRATION.md           # AI-First 移行ガイド
 │
 ├── api/                   # Python バインディング索引（詳細は MCP）
 │   ├── README.md          # API 全体索引

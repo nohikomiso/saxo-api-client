@@ -1,15 +1,26 @@
 # Contrib WebSocket
 
-`saxo_api_client.contrib.ws` モジュールは、Saxo Bank OpenAPI の WebSocket ストリーミングデータを処理するためのヘルパー関数を提供します。
+`saxo_api_client.contrib.ws` モジュールは、Saxo Bank OpenAPI の WebSocket ストリーミング向けの汎用コンポーネントを提供します。
 
 ## 概要
 
-Saxo Bank の WebSocket ストリーミングは、バイナリ形式でメッセージを送信します。このモジュールは、そのバイナリデータを解析し、Python で扱いやすい辞書形式に変換する機能を提供します。
+- `decode_ws_msg(raw)`: Saxo バイナリフレームを `{"refid", "msgId", "msg"}` へデコード
+- `build_ws_connect_url(ws_base_url, context_id, message_id=...)`: `sim` / `live` URL を重複なく組み立て
+- `deep_merge_saxo_delta(base, patch)` / `extract_snapshot_rows` / `extract_balance_snapshot`: 差分マージ（`null` キー削除）とスナップショット抽出
+- `ProjectedBook` / `ProjectedBalances` / `apply_stream_payload` / `apply_balances_stream_payload` / `handle_control_message`: `__meta_deleted` や `_resetsubscriptions` に対応したインメモリ投影状態機械
+- `SaxoWebSocketRunner`: 非同期再接続ループ（`run`）および時間窓受信（`listen_once`）を提供する汎用ランナー
 
 ## インポート
 
 ```python
-from saxo_api_client.contrib.ws.stream import decode_ws_msg
+from saxo_api_client.contrib.ws import (
+    ProjectedBalances,
+    ProjectedBook,
+    SaxoWebSocketRunner,
+    apply_stream_payload,
+    build_ws_connect_url,
+    decode_ws_msg,
+)
 ```
 
 ## 関数

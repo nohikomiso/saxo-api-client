@@ -133,7 +133,7 @@ summary = client.summarize_client_netting()
 - Rate limits: SessionOrders is strict; space order calls (~1s).
 - ForceOpen close requires **PositionId + nested Orders** — never standalone opposite stop/limit.
 - Do not invent undocumented fields; prefer Layer 3 methods.
-- Streaming helpers are incomplete — do not rely on them for production market data.
+- For WebSocket streaming, combine `SaxoClient` subscription methods (`add_price_subscription`, `subscribe_positions`, `subscribe_orders`, `subscribe_balances`) with `saxo_api_client.contrib.ws` (`SaxoWebSocketRunner`, `ProjectedBook`, `ProjectedBalances`, `build_ws_connect_url`, `decode_ws_msg`).
 - Wheel does **not** ship full `docs/` or `.ai/`; this GUIDE + README are the installed agent sources. Clone the repo for full docs.
 
 ---

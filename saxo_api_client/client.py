@@ -17,8 +17,54 @@ from .trace import ApiTraceWriter, resolve_trace_writer
 ITER_LINES_CHUNKSIZE = 60
 
 DEFAULT_HEADERS = {"Accept-Encoding": "gzip, deflate"}
+DEFAULT_CONNECT_TIMEOUT_S = 10.0
+DEFAULT_READ_TIMEOUT_S = 30.0
+DEFAULT_HTTP_TIMEOUT: tuple[float, float] = (DEFAULT_CONNECT_TIMEOUT_S, DEFAULT_READ_TIMEOUT_S)
+DEFAULT_IDLE_RESET_S = 90.0
 
 logger = logging.getLogger(__name__)
+
+
+class IdleResettingSession(requests.Session):
+    """requests.Session that drops pooled connections after long idle or transport errors.
+
+    VM pause / NAT idle timeout leaves half-open keep-alive sockets; reusing them blocks
+    until the read timeout. Closing the adapters forces a fresh TCP/TLS connect.
+    """
+
+    def __init__(
+        self,
+        *,
+        idle_reset_s: float = DEFAULT_IDLE_RESET_S,
+        default_timeout: float | tuple[float, float] = DEFAULT_HTTP_TIMEOUT,
+        clock: Any = None,
+    ) -> None:
+        super().__init__()
+        self.idle_reset_s = float(idle_reset_s)
+        self.default_timeout = default_timeout
+        self._clock = clock or time.monotonic
+        self._last_used: float | None = None
+        self.reset_count = 0
+
+    def _reset_pool(self, reason: str) -> None:
+        self.reset_count += 1
+        logger.info("saxo http pool reset reason=%s count=%s", reason, self.reset_count)
+        for adapter in self.adapters.values():
+            adapter.close()
+
+    def request(self, method: str | bytes, url: str | bytes, *args: Any, **kwargs: Any) -> requests.Response:
+        now = self._clock()
+        if self._last_used is not None and self.idle_reset_s > 0 and (now - self._last_used) >= self.idle_reset_s:
+            self._reset_pool(f"idle>={self.idle_reset_s:.0f}s")
+        if kwargs.get("timeout") is None:
+            kwargs["timeout"] = self.default_timeout
+        try:
+            return super().request(method, url, *args, **kwargs)
+        except (requests.ConnectionError, requests.Timeout):
+            self._reset_pool("transport_error")
+            raise
+        finally:
+            self._last_used = self._clock()
 
 
 def is_idempotent_price_subscription_conflict(status_code: int, url: str, body_text: str) -> bool:
@@ -59,6 +105,9 @@ class API:
         trace_enabled: bool | None = None,
         auth_client: Any | None = None,
         base_uri: str | None = None,
+        *,
+        timeout: float | tuple[float, float] | None = None,
+        idle_reset_seconds: float | None = None,
     ) -> None:
         """Instantiate an API-client instance of saxo_api_client API wrapper.
 
@@ -131,9 +180,17 @@ class API:
         if not self.access_token and not self.auth_client:
             raise ValueError("Either 'access_token' or 'auth_client' must be provided.")
 
-        self.client = requests.Session()
+        params_copy: dict[str, Any] = dict(request_params) if request_params else {}
+        resolved_timeout = timeout if timeout is not None else params_copy.get("timeout", DEFAULT_HTTP_TIMEOUT)
+        params_copy.setdefault("timeout", resolved_timeout)
+        idle_reset_s = idle_reset_seconds if idle_reset_seconds is not None else DEFAULT_IDLE_RESET_S
+
+        self.client: requests.Session = IdleResettingSession(
+            idle_reset_s=idle_reset_s,
+            default_timeout=resolved_timeout,
+        )
         self.client.stream = False
-        self._request_params = request_params if request_params else {}
+        self._request_params = params_copy
         self.rate_limiter = RateLimiter()
 
         # initial personal token authentication (if auth_client is provided, this will be dynamically updated in __request)

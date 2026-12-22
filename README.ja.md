@@ -12,6 +12,8 @@
 ![Type Safety](https://img.shields.io/badge/Type%20Safety-Strictly%20Typed-blue.svg)
 ![Docs](https://img.shields.io/badge/Docs-AI--Ready-orange.svg)
 
+**版 1.4.0**
+
 Saxo Bank OpenAPI を Python から効率的かつ安全に利用するための、**AI アシスタント向け最適化（AI-First）** を備えた現代的なクライアントライブラリです。
 
 本ライブラリは、オリジナルの [hootnot/saxo_openapi](https://github.com/hootnot/saxo_openapi) をベースに、AI 支援開発フロー向けに再設計したフォークです。**今日の発展は、原作者 hootnot 氏による初期の多大な努力と実装の上に成り立っています。**

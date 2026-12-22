@@ -12,6 +12,8 @@ English | [日本語](./README.ja.md)
 ![Type Safety](https://img.shields.io/badge/Type%20Safety-Strictly%20Typed-blue.svg)
 ![Docs](https://img.shields.io/badge/Docs-AI--Ready-orange.svg)
 
+**Version:** 1.4.0
+
 A modern client library designed to access Saxo Bank OpenAPI from Python, featuring **optimizations for AI assistants (AI-First)** to ensure efficiency and safety.
 
 This library is a fork and re-architected version of the original [hootnot/saxo_openapi](https://github.com/hootnot/saxo_openapi) optimized for modern AI-assisted development workflows. **Today's advancement is built on the extensive initial efforts and implementations of the original author, hootnot.**

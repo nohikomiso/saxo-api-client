@@ -55,18 +55,9 @@ git tag -a vX.Y.Z -m "vX.Y.Z"
 git push origin master && git push origin vX.Y.Z
 ```
 
-Release notes は `CHANGELOG.md` の該当 `## X.Y.Z` 節をそのまま使う:
+Release notes は `CHANGELOG.md` の該当 `## X.Y.Z` 節を切り出す（親リポの [pypi-publish スキル](https://github.com/nohikomiso/saxso_option_trader/blob/master/.cursor/skills/pypi-publish/SKILL.md)「CHANGELOG 節 → Release notes」スニペット、またはローカル clone の同パス）。
 
 ```bash
-python3 -c "
-import re
-from pathlib import Path
-text = Path('CHANGELOG.md').read_text(encoding='utf-8')
-ver = 'X.Y.Z'
-m = re.search(rf'^## {re.escape(ver)} —.*?(?=^## |\Z)', text, re.M | re.S)
-assert m, ver
-Path('/tmp/notes-X.Y.Z.md').write_text(m.group(0).strip() + '\n', encoding='utf-8')
-"
 gh release create vX.Y.Z -R nohikomiso/saxo-api-client \
   --title "vX.Y.Z" --notes-file /tmp/notes-X.Y.Z.md --latest
 ```
